@@ -1,0 +1,26 @@
+[project]
+name = "neon-pet"
+version = "0.1.0"
+description = "Lightweight PyQt6 X11 desktop pet with bidirectional Unix-socket IPC for AI agents"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "PyQt6>=6.6.0",
+    "Pillow>=10.0.0",
+    "numpy>=1.26.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0.0",
+]
+
+[project.scripts]
+neon-pet = "neon_pet.pet:main"
+pet-say = "neon_pet.say:main"
+neon-pet-hook = "neon_pet.hook:main"
+neon-pet-slice = "neon_pet.slicer:main"
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

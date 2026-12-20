@@ -1,0 +1,181 @@
+"""Slice a 3x2 chibi sprite sheet on white background into transparent PNG poses."""
+
+from __future__ import annotations
+
+import sys
+import argparse
+from pathlib import Path
+from collections import deque
+
+import numpy as np
+from PIL import Image
+
+POSE_NAMES = (
+    ("idle", "talking", "working"),
+    ("thinking", "headpat", "sleepy"),
+)
+DANCE_POSE_NAMES = (
+    ("dance_left", "dance_right"),
+    ("dance_jump", "dance_cheer"),
+)
+SITTING_POSE_NAMES = (("sitting", "sitting_2"),)
+PRESETS = {
+    "base": POSE_NAMES,
+    "dance": DANCE_POSE_NAMES,
+    "sitting": SITTING_POSE_NAMES,
+}
+DEFAULT_TARGET_HEIGHT = 280
+
+
+def main(argv: list[str] | None = None) -> None:
+    """Slice a source sprite sheet into aligned transparent PNGs."""
+    parser = argparse.ArgumentParser(description="Slice a sprite sheet into pose PNGs.")
+    parser.add_argument("sheet", type=Path, help="Input sprite sheet image.")
+    parser.add_argument("output_dir", type=Path, help="Output directory for pose PNGs.")
+    parser.add_argument(
+        "--preset",
+        choices=tuple(PRESETS),
+        default="base",
+        help="Grid layout preset (`base` 3x2 or `dance` 2x2).",
+    )
+    parser.add_argument(
+        "--height",
+        type=int,
+        default=DEFAULT_TARGET_HEIGHT,
+        help="Target output canvas height in pixels.",
+    )
+    args = parser.parse_args(argv)
+
+    saved = slice_sprite_sheet(
+        args.sheet,
+        args.output_dir,
+        pose_grid=PRESETS[args.preset],
+        target_height=args.height,
+    )
+    for path in saved:
+        print(f"saved {path.name}")
+
+
+def slice_sprite_sheet(
+    sheet_path: Path,
+    output_dir: Path,
+    pose_grid: tuple[tuple[str, ...], ...] = POSE_NAMES,
+    target_height: int = DEFAULT_TARGET_HEIGHT,
+) -> list[Path]:
+    """
+    Split a grid sprite sheet on white background into baseline-aligned RGBA PNGs.
+
+    Args:
+        sheet_path: Source sprite sheet image path.
+        output_dir: Destination directory for individual pose PNGs.
+        pose_grid: 2D tuple of pose names matching rows and columns.
+        target_height: Uniform output height in pixels.
+
+    Returns:
+        List of written PNG file paths.
+    """
+    output_dir.mkdir(parents=True, exist_ok=True)
+    sheet = Image.open(sheet_path).convert("RGBA")
+    width, height = sheet.size
+    rows = len(pose_grid)
+    cols = len(pose_grid[0])
+    cell_w = width // cols
+    cell_h = height // rows
+
+    cropped: dict[str, Image.Image] = {}
+    for row_idx, row in enumerate(pose_grid):
+        for col_idx, pose in enumerate(row):
+            box = (
+                col_idx * cell_w,
+                row_idx * cell_h,
+                (col_idx + 1) * cell_w,
+                (row_idx + 1) * cell_h,
+            )
+            cell = sheet.crop(box)
+            rgba = remove_white_background(cell)
+            cropped[pose] = trim_to_content(rgba)
+
+    max_w = max(img.width for img in cropped.values())
+    max_h = max(img.height for img in cropped.values())
+    scale = target_height / max_h
+    canvas_w = int(round(max_w * scale))
+    canvas_h = target_height
+
+    saved: list[Path] = []
+    for pose, img in cropped.items():
+        new_w = max(1, int(round(img.width * scale)))
+        new_h = max(1, int(round(img.height * scale)))
+        resized = img.resize((new_w, new_h), Image.Resampling.LANCZOS)
+        canvas = Image.new("RGBA", (canvas_w, canvas_h), (0, 0, 0, 0))
+        offset_x = (canvas_w - new_w) // 2
+        offset_y = canvas_h - new_h
+        canvas.paste(resized, (offset_x, offset_y), resized)
+        out_path = output_dir / f"{pose}.png"
+        canvas.save(out_path)
+        saved.append(out_path)
+    return saved
+
+
+def remove_white_background(image: Image.Image) -> Image.Image:
+    """
+    Flood-fill near-white background pixels from image borders and soften edge halos.
+
+    Args:
+        image: Single RGBA sprite cell on a white background.
+
+    Returns:
+        RGBA image with exterior white removed and anti-aliased edges cleaned.
+    """
+    arr = np.array(image, dtype=np.uint8)
+    h, w, _ = arr.shape
+    rgb = arr[:, :, :3].astype(np.int16)
+    luminance = (rgb[:, :, 0] + rgb[:, :, 1] + rgb[:, :, 2]) // 3
+    chroma = rgb.max(axis=2) - rgb.min(axis=2)
+    is_bg_candidate = (luminance >= 232) & (chroma <= 24)
+
+    visited = np.zeros((h, w), dtype=bool)
+    queue: deque[tuple[int, int]] = deque()
+    for x in range(w):
+        for y in (0, h - 1):
+            if is_bg_candidate[y, x] and not visited[y, x]:
+                visited[y, x] = True
+                queue.append((y, x))
+    for y in range(h):
+        for x in (0, w - 1):
+            if is_bg_candidate[y, x] and not visited[y, x]:
+                visited[y, x] = True
+                queue.append((y, x))
+
+    while queue:
+        cy, cx = queue.popleft()
+        for ny, nx in ((cy - 1, cx), (cy + 1, cx), (cy, cx - 1), (cy, cx + 1)):
+            if 0 <= ny < h and 0 <= nx < w and not visited[ny, nx] and is_bg_candidate[ny, nx]:
+                visited[ny, nx] = True
+                queue.append((ny, nx))
+
+    arr[visited, 3] = 0
+
+    padded = np.pad(visited, 1, mode="constant", constant_values=True)
+    touches_bg = (
+        padded[:-2, 1:-1] | padded[2:, 1:-1] | padded[1:-1, :-2] | padded[1:-1, 2:]
+    ) & (~visited)
+    soft_edge = touches_bg & (luminance >= 170) & (chroma <= 35)
+    alpha_scale = np.clip((245 - luminance[soft_edge]) * 3, 0, 255).astype(np.uint8)
+    arr[soft_edge, 3] = alpha_scale
+    return Image.fromarray(arr, mode="RGBA")
+
+
+def trim_to_content(image: Image.Image) -> Image.Image:
+    """Crop transparent margins around the sprite."""
+    bbox = image.getbbox()
+    if bbox is None:
+        return image
+    return image.crop(bbox)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except ValueError as err:
+        print(err, file=sys.stderr)
+        sys.exit(1)
