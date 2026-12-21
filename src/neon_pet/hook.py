@@ -12,6 +12,7 @@ from collections import Counter
 from neon_pet.paths import get_seen_path
 from neon_pet.paths import get_socket_path
 from neon_pet.paths import get_interactions_path
+from neon_pet.paths import get_active_conversation_path
 
 MAX_EVENT_AGE_MS = 15 * 60 * 1000
 MAX_LOG_LINES = 200
@@ -53,6 +54,9 @@ def handle_hook_event(payload: dict[str, object], now_ms: int) -> dict[str, obje
     )
 
     if event_name == "PreToolUse":
+        if is_pet_tool_call(payload):
+            return None
+
         send_pet_pose("working", duration_ms=20000)
         return None
 
@@ -61,6 +65,8 @@ def handle_hook_event(payload: dict[str, object], now_ms: int) -> dict[str, obje
         return None
 
     if event_name == "PreInvocation":
+        if conversation_id and conversation_id != "default":
+            record_active_conversation(conversation_id, now_ms)
         send_pet_pose("thinking", duration_ms=15000)
         note = consume_interactions(conversation_id, now_ms)
         if note is not None:
@@ -71,6 +77,37 @@ def handle_hook_event(payload: dict[str, object], now_ms: int) -> dict[str, obje
             }
 
     return None
+
+
+def record_active_conversation(conversation_id: str, now_ms: int) -> None:
+    """Persist the most recently active Antigravity conversation ID for mini-chat routing."""
+    path = get_active_conversation_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps({"conversation_id": conversation_id, "at": now_ms}),
+        encoding="utf-8",
+    )
+
+
+def is_pet_tool_call(payload: dict[str, object]) -> bool:
+    """Return True when a PreToolUse hook payload targets the neon-pet MCP tool."""
+    tool_name = str(payload.get("toolName") or payload.get("tool_name") or "")
+    if tool_name in (
+        "pet_say",
+        "pet_sprite",
+        "mcp__neon-pet__pet_say",
+        "mcp__neon-pet__pet_sprite",
+    ):
+        return True
+
+    tool_input = payload.get("toolInput") or payload.get("tool_input")
+    if isinstance(tool_input, dict):
+        if str(tool_input.get("ServerName", "")) == "neon-pet":
+            return True
+        if str(tool_input.get("ToolName", "")) in ("pet_say", "pet_sprite"):
+            return True
+
+    return False
 
 
 def send_pet_pose(pose: str, duration_ms: int, socket_path: Path | None = None) -> bool:

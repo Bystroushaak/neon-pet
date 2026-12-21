@@ -165,6 +165,7 @@ def compute_perch_position(
     screen_h: int,
     titlebar_h: int = TITLEBAR_HEIGHT_PX,
     seat_overlap_px: int = 0,
+    sprite_bottom_margin_px: int = SPRITE_BOTTOM_MARGIN_PX,
 ) -> tuple[int, int, str]:
     """
     Compute top-left NeonPetWindow coordinates to sit on a window's top edge or bottom corner.
@@ -178,12 +179,13 @@ def compute_perch_position(
         screen_h: Primary screen height in pixels.
         titlebar_h: Estimated window-manager titlebar height above client area.
         seat_overlap_px: Downward pixel overlap so dangling legs hang over the titlebar.
+        sprite_bottom_margin_px: Distance in pixels from sprite feet to window bottom edge.
 
     Returns:
         Tuple `(win_x, win_y, mode)` where `mode` is `"top"` or `"corner"`.
     """
     top_edge_y = target.y - titlebar_h
-    feet_offset_from_top = pet_win_h - SPRITE_BOTTOM_MARGIN_PX
+    feet_offset_from_top = pet_win_h - sprite_bottom_margin_px
     sprite_top_when_perched = top_edge_y + seat_overlap_px - sprite_h
 
     if sprite_top_when_perched >= -16:
@@ -194,7 +196,7 @@ def compute_perch_position(
         return win_x, win_y, "top"
 
     corner_x = target.x + target.width - pet_win_w - 8
-    corner_y = target.y + target.height - pet_win_h - 8
+    corner_y = target.y + target.height - feet_offset_from_top - 8
     win_x = max(0, min(screen_w - pet_win_w, corner_x))
-    win_y = max(0, min(screen_h - pet_win_h, corner_y))
+    win_y = max(0, min(screen_h - feet_offset_from_top, corner_y))
     return win_x, win_y, "corner"

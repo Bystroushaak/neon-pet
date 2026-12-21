@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 from PIL import Image
+from PyQt6.QtCore import QPoint
 from PyQt6.QtWidgets import QApplication
 
 from neon_pet.pet import VALID_POSES
@@ -68,7 +69,7 @@ def test_pet_commands_and_click_interactions(
 
     pet.handle_command({"cmd": "pose", "pose": "working", "duration_ms": 0})
     pet.handle_pet_click()
-    assert pet.pose == "working"
+    assert pet.pose == "headpat"
 
     pet.handle_command({"cmd": "pose", "pose": "sleepy", "duration_ms": 0})
     pet.handle_pet_click()
@@ -76,5 +77,75 @@ def test_pet_commands_and_click_interactions(
 
     lines = (tmp_path / "interactions.jsonl").read_text(encoding="utf-8").splitlines()
     kinds = [json.loads(line)["type"] for line in lines]
-    assert kinds == ["headpat", "poke", "sleepy_tap"]
+    assert kinds == ["headpat", "headpat", "sleepy_tap"]
+
+    pet._perched_on_top = True
+    pet.set_pose("idle", duration_ms=0)
+    assert pet._resolved_pose_name() == "sitting_2"
+    pet.set_pose("working", duration_ms=0)
+    assert pet._resolved_pose_name() == "sitting_working"
+    pet.set_pose("headpat", duration_ms=0)
+    assert pet._resolved_pose_name() == "sitting_headpat"
+    pet.set_pose("sleepy", duration_ms=0)
+    assert pet._resolved_pose_name() == "sitting_sleepy"
+    pet.handle_pet_click()
+    assert pet.pose == "sitting_2"
+    pet.close()
+
+
+def test_window_mask_excludes_transparent_padding_and_includes_bubble(
+    qt_app: QApplication,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(ENV_DATA_DIR, str(tmp_path))
+    pet = NeonPetWindow(sprites_dir=make_sprite_dir(tmp_path), scale=1.0)
+
+    assert pet.height() <= 120
+    assert not pet.mask().contains(QPoint(0, 0))
+    sprite_center = pet._sprite_rect().center().toPoint()
+    assert pet.mask().contains(sprite_center)
+
+    pet.show()
+    pet.move(200, 300)
+    qt_app.processEvents()
+    pet.handle_command({"cmd": "say", "text": "Hello bubble!", "pose": "talking"})
+    assert pet._bubble_window.placement == "above"
+
+    pet.move(200, 0)
+    qt_app.processEvents()
+    assert pet._bubble_window.placement == "below"
+
+    pet.handle_command({"cmd": "clear"})
+    assert not pet._bubble_window.isVisible()
+    pet.close()
+
+
+def test_load_custom_sprite_live_and_persists(
+    qt_app: QApplication,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(ENV_DATA_DIR, str(tmp_path))
+    raw_img = tmp_path / "raw_coffee.png"
+    img = Image.new("RGBA", (120, 120), (255, 255, 255, 255))
+    for x in range(30, 90):
+        for y in range(20, 100):
+            img.putpixel((x, y), (90, 40, 160, 255))
+    img.save(raw_img)
+
+    pet = NeonPetWindow(sprites_dir=make_sprite_dir(tmp_path), scale=1.0)
+    pet.handle_command(
+        {
+            "cmd": "load_sprite",
+            "name": "coffee",
+            "source_path": str(raw_img),
+            "text": "Coffee time!",
+        }
+    )
+
+    assert pet.pose == "coffee"
+    assert pet.bubble_text == "Coffee time!"
+    saved = tmp_path / "sprites" / "custom" / "coffee.png"
+    assert saved.is_file()
     pet.close()

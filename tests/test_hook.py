@@ -134,3 +134,55 @@ def test_handle_hook_event_sends_poses_and_injects_on_pre_invocation(
     assert pre_tool is None
     assert stop_res is None
     assert [msg["pose"] for msg in received] == ["thinking", "working", "idle"]
+    active = json.loads((tmp_path / "active_conversation.json").read_text(encoding="utf-8"))
+    assert active["conversation_id"] == "c1"
+
+
+def test_pre_tool_use_ignores_pet_say_mcp_calls(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(ENV_DATA_DIR, str(tmp_path))
+    sock_path = tmp_path / "pet.sock"
+    received: list[dict[str, object]] = []
+
+    server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    server.bind(str(sock_path))
+    server.listen(2)
+    server.settimeout(0.2)
+
+    def accept_any() -> None:
+        try:
+            conn, _ = server.accept()
+            with conn:
+                data = conn.recv(4096).decode("utf-8").strip()
+                received.append(json.loads(data))
+        except TimeoutError:
+            pass
+        finally:
+            server.close()
+
+    thread = threading.Thread(target=accept_any, daemon=True)
+    thread.start()
+
+    now = 1_700_000_000_000
+    assert (
+        handle_hook_event(
+            {
+                "hookEventName": "PreToolUse",
+                "toolName": "call_mcp_tool",
+                "toolInput": {"ServerName": "neon-pet", "ToolName": "pet_say"},
+            },
+            now,
+        )
+        is None
+    )
+    assert (
+        handle_hook_event(
+            {"hookEventName": "PreToolUse", "toolName": "pet_say"},
+            now + 10,
+        )
+        is None
+    )
+    thread.join(timeout=1.0)
+    assert received == []

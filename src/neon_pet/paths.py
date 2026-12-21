@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import tempfile
 from pathlib import Path
 
 ENV_DATA_DIR = "NEON_PET_DATA_DIR"
@@ -41,6 +42,35 @@ def get_interactions_path() -> Path:
 def get_seen_path() -> Path:
     """Return the per-conversation interaction cursor file path."""
     return get_data_dir() / "seen.json"
+
+
+def get_chat_session_path() -> Path:
+    """Return the persisted mini-chat conversation ID file path."""
+    return get_data_dir() / "chat_session.json"
+
+
+def get_active_conversation_path() -> Path:
+    """Return the file recording the most recent active Antigravity conversation ID."""
+    return get_data_dir() / "active_conversation.json"
+
+
+def get_inbox_socket_path() -> Path:
+    """Return the Unix domain socket path for live session mini-chat delivery."""
+    return get_data_dir() / "chat_inbox.sock"
+
+
+def get_screenshots_dir() -> Path:
+    """Return the ephemeral /tmp directory where mini-chat screenshots are saved."""
+    override = os.environ.get(ENV_DATA_DIR, "").strip()
+    if override:
+        return Path(override).expanduser() / "screenshots"
+
+    return Path(tempfile.gettempdir()) / "neon-pet-screenshots"
+
+
+def get_custom_sprites_dir() -> Path:
+    """Return the user-local directory for dynamically generated custom sprites."""
+    return get_data_dir() / "sprites" / "custom"
 
 
 def get_default_sprites_dir() -> Path:

@@ -19,10 +19,15 @@ DANCE_POSE_NAMES = (
     ("dance_jump", "dance_cheer"),
 )
 SITTING_POSE_NAMES = (("sitting", "sitting_2"),)
+SITTING_ACTION_NAMES = (
+    ("sitting_talking", "sitting_working"),
+    ("sitting_thinking", "sitting_headpat"),
+)
 PRESETS = {
     "base": POSE_NAMES,
     "dance": DANCE_POSE_NAMES,
     "sitting": SITTING_POSE_NAMES,
+    "sitting_poses": SITTING_ACTION_NAMES,
 }
 DEFAULT_TARGET_HEIGHT = 280
 
@@ -114,6 +119,35 @@ def slice_sprite_sheet(
         canvas.save(out_path)
         saved.append(out_path)
     return saved
+
+
+def slice_single_sprite(
+    source_path: Path,
+    output_path: Path,
+    target_height: int = DEFAULT_TARGET_HEIGHT,
+) -> Path:
+    """
+    Convert a single generated image on white background into a trimmed RGBA sprite PNG.
+
+    Args:
+        source_path: Input image path (PNG/JPEG).
+        output_path: Destination PNG path.
+        target_height: Target sprite height in pixels.
+
+    Returns:
+        Path to the saved transparent PNG.
+    """
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    img = Image.open(source_path).convert("RGBA")
+    rgba = remove_white_background(img)
+    trimmed = trim_to_content(rgba)
+
+    scale = target_height / max(1, trimmed.height)
+    new_w = max(1, int(round(trimmed.width * scale)))
+    new_h = max(1, int(round(trimmed.height * scale)))
+    resized = trimmed.resize((new_w, new_h), Image.Resampling.LANCZOS)
+    resized.save(output_path)
+    return output_path
 
 
 def remove_white_background(image: Image.Image) -> Image.Image:

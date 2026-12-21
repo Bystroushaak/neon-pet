@@ -68,4 +68,4 @@ def test_compute_perch_position_top_for_small_window_and_corner_for_maximized() 
     )
     assert max_mode == "corner"
     assert 0 <= cx <= 1920 - 294
-    assert 0 <= cy <= 1200 - 370
+    assert 0 <= cy <= 1200 - (370 - 12)
