@@ -27,10 +27,15 @@ RAVE_POSE_NAMES = (
     ("rave_1", "rave_2", "rave_3", "rave_4"),
     ("rave_5", "rave_6", "rave_7", "rave_8"),
 )
+RAVE_POSE_NAMES_2 = (
+    ("rave_9", "rave_10", "rave_11", "rave_12"),
+    ("rave_13", "rave_14", "rave_15", "rave_16"),
+)
 PRESETS = {
     "base": POSE_NAMES,
     "dance": DANCE_POSE_NAMES,
     "rave": RAVE_POSE_NAMES,
+    "rave_2": RAVE_POSE_NAMES_2,
     "sitting": SITTING_POSE_NAMES,
     "sitting_poses": SITTING_ACTION_NAMES,
 }

@@ -109,21 +109,36 @@ def _dance_steps(text: str) -> list[SubroutineStep]:
 
 def _rave_steps(text: str) -> list[SubroutineStep]:
     bubble = text or "Tomorrow is a helluva day! ♪"
-    offsets = (-6, -10, -4, 4, 10, 6, 0, -4)
+    choreography = (
+        ("rave_1", 170, -6, 0),
+        ("rave_2", 170, -10, 0),
+        ("rave_3", 170, -4, -4),
+        ("rave_4", 170, 4, 0),
+        ("rave_5", 170, 10, 0),
+        ("rave_6", 170, 6, 0),
+        ("rave_7", 170, 0, -4),
+        ("rave_8", 170, -4, 0),
+        ("rave_9", 180, 10, -8),
+        ("rave_10", 180, -10, -8),
+        ("rave_11", 180, -8, 0),
+        ("rave_12", 180, 8, 0),
+        ("rave_13", 180, 4, -4),
+        ("rave_14", 180, 0, -6),
+        ("rave_15", 180, 0, 4),
+        ("rave_16", 200, 0, -10),
+        ("rave_8", 160, 0, 0),
+    )
     steps: list[SubroutineStep] = []
-    for cycle in range(3):
-        for idx in range(8):
-            step_text = bubble if (cycle == 0 and idx == 0) else None
-            steps.append(
-                SubroutineStep(
-                    f"rave_{idx + 1}",
-                    160,
-                    dx=offsets[idx],
-                    dy=-4 if idx in (2, 6) else 0,
-                    text=step_text,
-                )
+    for idx, (pose, duration_ms, dx, dy) in enumerate(choreography):
+        steps.append(
+            SubroutineStep(
+                pose,
+                duration_ms,
+                dx=dx,
+                dy=dy,
+                text=bubble if idx == 0 else None,
             )
-    steps.append(SubroutineStep("dance_cheer", 900, dx=0, dy=0))
+        )
     return steps
 
 

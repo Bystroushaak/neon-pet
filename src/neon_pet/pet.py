@@ -83,6 +83,14 @@ VALID_POSES = (
     "rave_6",
     "rave_7",
     "rave_8",
+    "rave_9",
+    "rave_10",
+    "rave_11",
+    "rave_12",
+    "rave_13",
+    "rave_14",
+    "rave_15",
+    "rave_16",
 )
 BUBBLE_MAX_WIDTH = 270
 BUBBLE_PADDING_X = 14
@@ -401,6 +409,8 @@ class NeonPetWindow(QWidget):
         self._subroutine_steps: list[SubroutineStep] = []
         self._subroutine_index = 0
         self._subroutine_home: QPoint | None = None
+        self._subroutine_loop = False
+        self._subroutine_cycle = 0
         self._walk_target: QPoint | None = None
         self._walk_tick_count = 0
         self._walk_arrival_text = ""
@@ -617,15 +627,18 @@ class NeonPetWindow(QWidget):
 
     def _start_subroutine_command(self, payload: dict[str, object]) -> None:
         raw_steps = payload.get("steps")
+        loop = bool(payload.get("loop", False))
         if raw_steps is not None:
             steps = parse_custom_steps(raw_steps)
         else:
             name = str(payload.get("name", "dance"))
             text = str(payload.get("text", "")).strip()
             steps = build_subroutine(name, text=text)
-        self.start_subroutine(steps)
+            if name == "rave" and "loop" not in payload:
+                loop = True
+        self.start_subroutine(steps, loop=loop)
 
-    def start_subroutine(self, steps: list[SubroutineStep]) -> None:
+    def start_subroutine(self, steps: list[SubroutineStep], loop: bool = False) -> None:
         """Begin playing a sequence of timed choreography steps."""
         if not steps:
             return
@@ -634,13 +647,19 @@ class NeonPetWindow(QWidget):
         self._subroutine_steps = list(steps)
         self._subroutine_index = 0
         self._subroutine_home = QPoint(self.pos())
+        self._subroutine_loop = loop
+        self._subroutine_cycle = 0
         self._advance_subroutine()
 
     def _advance_subroutine(self) -> None:
         if self._subroutine_index >= len(self._subroutine_steps):
-            self._stop_subroutine(restore_home=True)
-            self.set_pose("idle", duration_ms=0)
-            return
+            if self._subroutine_loop and self._subroutine_steps:
+                self._subroutine_index = 0
+                self._subroutine_cycle += 1
+            else:
+                self._stop_subroutine(restore_home=True)
+                self.set_pose("idle", duration_ms=0)
+                return
 
         step = self._subroutine_steps[self._subroutine_index]
         self._subroutine_index += 1
@@ -648,7 +667,7 @@ class NeonPetWindow(QWidget):
         if self._subroutine_home is not None:
             self.move(self._subroutine_home.x() + step.dx, self._subroutine_home.y() + step.dy)
 
-        if step.text is not None:
+        if step.text is not None and self._subroutine_cycle == 0:
             remaining_ms = sum(s.duration_ms for s in self._subroutine_steps[self._subroutine_index - 1 :])
             self._show_bubble(step.text, duration_ms=max(remaining_ms + 1200, 3500))
 
@@ -665,6 +684,8 @@ class NeonPetWindow(QWidget):
         self._subroutine_steps = []
         self._subroutine_index = 0
         self._subroutine_home = None
+        self._subroutine_loop = False
+        self._subroutine_cycle = 0
 
     def walk_to_window(self, query: str = "active", arrival_text: str = "") -> bool:
         """Find a matching X11 window on the current desktop and walk to perch on it."""
@@ -837,9 +858,15 @@ class NeonPetWindow(QWidget):
         self.update()
 
     def handle_pet_click(self) -> None:
-        """React to a left-click headpat or sleepy wake-up."""
+        """React to a left-click headpat, stop a looping routine, or wake from sleepy."""
         self._last_activity_ms = int(time.time() * 1000)
         self._trigger_hop()
+
+        if self._subroutine_loop:
+            self._stop_subroutine(restore_home=True)
+            record_interaction("headpat")
+            self.set_pose("headpat", duration_ms=3200)
+            return
 
         if self._pose == "sleepy":
             record_interaction("sleepy_tap")
@@ -1144,10 +1171,18 @@ class NeonPetWindow(QWidget):
             roam_menu.addAction(action)
 
         sub_menu = menu.addMenu("Subroutines")
+        if self._subroutine_steps:
+            stop_action = QAction("Stop Routine", sub_menu)
+            stop_action.triggered.connect(self._stop_routine_and_rest)
+            sub_menu.addAction(stop_action)
+            sub_menu.addSeparator()
         for routine in SUBROUTINE_NAMES:
             action = QAction(routine, sub_menu)
             action.triggered.connect(
-                lambda _checked=False, r=routine: self.start_subroutine(build_subroutine(r))
+                lambda _checked=False, r=routine: self.start_subroutine(
+                    build_subroutine(r),
+                    loop=(r == "rave"),
+                )
             )
             sub_menu.addAction(action)
 
@@ -1169,6 +1204,10 @@ class NeonPetWindow(QWidget):
         menu.addAction(quit_action)
 
         menu.exec(global_pos)
+
+    def _stop_routine_and_rest(self) -> None:
+        self._stop_subroutine(restore_home=True)
+        self.set_pose(self._resting_pose(), duration_ms=0)
 
     def _toggle_always_on_top(self, checked: bool) -> None:
         self._always_on_top = checked
