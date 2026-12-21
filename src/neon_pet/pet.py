@@ -75,6 +75,14 @@ VALID_POSES = (
     "dance_right",
     "dance_jump",
     "dance_cheer",
+    "rave_1",
+    "rave_2",
+    "rave_3",
+    "rave_4",
+    "rave_5",
+    "rave_6",
+    "rave_7",
+    "rave_8",
 )
 BUBBLE_MAX_WIDTH = 270
 BUBBLE_PADDING_X = 14

@@ -23,9 +23,14 @@ SITTING_ACTION_NAMES = (
     ("sitting_talking", "sitting_working"),
     ("sitting_thinking", "sitting_headpat"),
 )
+RAVE_POSE_NAMES = (
+    ("rave_1", "rave_2", "rave_3", "rave_4"),
+    ("rave_5", "rave_6", "rave_7", "rave_8"),
+)
 PRESETS = {
     "base": POSE_NAMES,
     "dance": DANCE_POSE_NAMES,
+    "rave": RAVE_POSE_NAMES,
     "sitting": SITTING_POSE_NAMES,
     "sitting_poses": SITTING_ACTION_NAMES,
 }

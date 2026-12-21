@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-SUBROUTINE_NAMES = ("dance", "celebrate", "alarm", "mail")
+SUBROUTINE_NAMES = ("dance", "rave", "celebrate", "alarm", "mail")
 
 
 @dataclass(frozen=True)
@@ -35,6 +35,9 @@ def build_subroutine(name: str, text: str = "") -> list[SubroutineStep]:
     """
     if name == "dance":
         return _dance_steps(text)
+
+    if name == "rave":
+        return _rave_steps(text)
 
     if name == "celebrate":
         return _celebrate_steps(text)
@@ -102,6 +105,26 @@ def _dance_steps(text: str) -> list[SubroutineStep]:
         SubroutineStep("dance_jump", 460, dx=0, dy=-12, hop=True),
         SubroutineStep("dance_cheer", 1400, dx=0, dy=0),
     ]
+
+
+def _rave_steps(text: str) -> list[SubroutineStep]:
+    bubble = text or "Tomorrow is a helluva day! ♪"
+    offsets = (-6, -10, -4, 4, 10, 6, 0, -4)
+    steps: list[SubroutineStep] = []
+    for cycle in range(3):
+        for idx in range(8):
+            step_text = bubble if (cycle == 0 and idx == 0) else None
+            steps.append(
+                SubroutineStep(
+                    f"rave_{idx + 1}",
+                    160,
+                    dx=offsets[idx],
+                    dy=-4 if idx in (2, 6) else 0,
+                    text=step_text,
+                )
+            )
+    steps.append(SubroutineStep("dance_cheer", 900, dx=0, dy=0))
+    return steps
 
 
 def _celebrate_steps(text: str) -> list[SubroutineStep]:
