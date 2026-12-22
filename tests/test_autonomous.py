@@ -77,6 +77,12 @@ def test_parse_triage_decision_variants() -> None:
         '{"action": "SAY", "pose": "talking", "text": "Pozdě v noci!"}'
     ) == TriageDecision(action="SAY", pose="talking", text="Pozdě v noci!")
     assert parse_triage_decision('{"action": "SAY", "text": ""}') == TriageDecision(action="SKIP")
+    assert parse_triage_decision(
+        '{"action": "SUBROUTINE", "subroutine": "celebrate", "text": "Zelený testy!"}'
+    ) == TriageDecision(action="SUBROUTINE", subroutine="celebrate", text="Zelený testy!")
+    assert parse_triage_decision(
+        '{"action": "SUBROUTINE", "subroutine": "nonexistent"}'
+    ) == TriageDecision(action="SKIP")
     assert parse_triage_decision("not json at all") == TriageDecision(action="SKIP")
 
 
@@ -110,5 +116,11 @@ def test_pet_window_handles_autonomous_decisions(
     pet._on_autonomous_decided(TriageDecision(action="SAY", pose="talking", text="Ahoj z plochy!"))
     assert pet.bubble_text == "Ahoj z plochy!"
     assert pet.pose == "talking"
+
+    pet._on_autonomous_decided(
+        TriageDecision(action="SUBROUTINE", subroutine="celebrate", text="Jede to!")
+    )
+    assert bool(pet._subroutine_steps)
+    assert pet.bubble_text == "Jede to!"
     pet.close()
     app.processEvents()

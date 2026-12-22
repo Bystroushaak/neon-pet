@@ -1404,7 +1404,8 @@ class NeonPetWindow(QWidget):
         self._autonomous_state.mark_triaged(time.monotonic(), decision)
         ts = datetime.now().strftime("%H:%M:%S")
         print(
-            f"[autonomous {ts}] action={decision.action} pose={decision.pose} text={decision.text!r}",
+            f"[autonomous {ts}] action={decision.action} pose={decision.pose} "
+            f"subroutine={decision.subroutine} text={decision.text!r}",
             flush=True,
         )
         if decision.action == "SKIP":
@@ -1412,6 +1413,11 @@ class NeonPetWindow(QWidget):
 
         if decision.action == "POSE" and decision.pose:
             self.set_pose(decision.pose, duration_ms=0)
+            return
+
+        if decision.action == "SUBROUTINE" and decision.subroutine in SUBROUTINE_NAMES:
+            steps = build_subroutine(decision.subroutine, text=decision.text or "")
+            self.start_subroutine(steps, loop=False)
             return
 
         if decision.action == "SAY" and decision.text:

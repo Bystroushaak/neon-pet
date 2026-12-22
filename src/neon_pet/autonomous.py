@@ -17,13 +17,14 @@ from PyQt6.QtCore import pyqtSignal
 
 from neon_pet.chat import parse_agy_json_output
 from neon_pet.windows import run_x11_cmd
+from neon_pet.subroutines import SUBROUTINE_NAMES
 
 AUTONOMOUS_MODES = ("off", "quiet", "vision")
 DEFAULT_TRIAGE_MODEL = "Gemini Hydrogen (Low)"
 DEBOUNCE_SECONDS = 20.0
 POLL_INTERVAL_MS = 5000
 TRIAGE_TIMEOUT_SECONDS = 45
-BACKOFF_COOLDOWN_SECONDS = (8 * 60, 20 * 60, 45 * 60)
+BACKOFF_COOLDOWN_SECONDS = (4 * 60, 12 * 60, 30 * 60)
 MAX_RECENT_TITLES = 6
 MAX_RECENT_INTERACTIONS = 5
 
@@ -35,6 +36,7 @@ class TriageDecision:
     action: str
     pose: str | None = None
     text: str | None = None
+    subroutine: str | None = None
 
 
 def is_window_fullscreen(window_id: int | None) -> bool:
@@ -168,30 +170,39 @@ def build_triage_prompt(
     available_poses: list[str],
     screenshot_path: Path | None = None,
 ) -> str:
-    """Build the compact Layer 2 triage prompt with a strong default bias toward SKIP."""
+    """Build the Layer 2 triage prompt supporting SKIP, POSE, SAY, and SUBROUTINE."""
     poses_str = ", ".join(available_poses)
+    routines_str = ", ".join(r for r in SUBROUTINE_NAMES if r not in ("alarm", "mail"))
     vision_note = ""
     if screenshot_path is not None:
         vision_note = (
-            f"\nOptional screenshot attached at {screenshot_path} — inspect it with read_file "
-            "only if the window title alone isn't enough."
+            f"\nA live screenshot of the desktop is at {screenshot_path}. "
+            "Inspect it with read_file and react specifically to what the user is actually doing "
+            "(code, tests passing/failing, music/video, Reddit, IRC, art, etc.)."
         )
 
     return (
-        "You are Neon, a compact X11 desktop pet (chibi cyberpunk lynx/cat-girl) watching quietly "
-        "over your user's desktop. Decide whether to stay silent (default!) or react briefly.\n\n"
-        "STRONG BIAS TOWARD SILENCE: Return SKIP roughly 85-90% of the time. Only speak (SAY) "
-        "when there is genuinely something witty, warm, or timely to remark on (late night coding, "
-        "interesting shift in activity, fun video/article, long stretch without a break). "
-        "Use POSE for subtle nonverbal reactions without text (e.g. sleepy late at night, "
-        "working while coding, sitting_coffee in the morning).\n\n"
+        "You are Neon, a lively X11 desktop pet (chibi cyberpunk cat-girl) hanging out on your "
+        "user's desktop. Decide whether to stay quiet or react to what she is currently doing.\n\n"
+        "Guidelines:\n"
+        "- Return SKIP when nothing interesting changed (roughly half the time in quiet mode, "
+        "less often when a screenshot shows something fun or specific to react to).\n"
+        "- Use SAY to make a brief, witty, specific Czech remark (1-2 short natural sentences, "
+        "plain text, tykání) directly about what's on screen or what she's working on.\n"
+        "- Use POSE for subtle nonverbal reactions (e.g. working, thinking, sitting_coffee, "
+        "sitting_guitar, sleepy late at night).\n"
+        "- Use SUBROUTINE (e.g. dance, celebrate, rave) with an optional short Czech line when "
+        "something cool happened, tests are green, music/video is playing, or you feel like "
+        "cheering her on.\n\n"
         f"Available poses: {poses_str}\n"
+        f"Available subroutines: {routines_str}\n"
         f"Desktop snapshot: {json.dumps(context, ensure_ascii=False)}"
         f"{vision_note}\n\n"
         "Respond with ONLY one JSON object (no markdown, no explanation):\n"
         '- {"action": "SKIP"}\n'
         '- {"action": "POSE", "pose": "<pose_name>"}\n'
-        '- {"action": "SAY", "pose": "<pose_name>", "text": "<1-2 short natural Czech sentences, plain text>"}'
+        '- {"action": "SAY", "pose": "<pose_name>", "text": "<1-2 short natural Czech sentences>"}\n'
+        '- {"action": "SUBROUTINE", "subroutine": "<dance|celebrate|rave>", "text": "<optional short Czech line>"}'
     )
 
 
@@ -231,6 +242,13 @@ def parse_triage_decision(raw_text: str) -> TriageDecision:
         if not text:
             return TriageDecision(action="SKIP")
         return TriageDecision(action="SAY", pose=pose, text=text)
+
+    if action == "SUBROUTINE":
+        subroutine = str(data.get("subroutine", "")).strip().lower()
+        if subroutine not in SUBROUTINE_NAMES:
+            return TriageDecision(action="SKIP")
+        text = str(data.get("text", "")).strip() or None
+        return TriageDecision(action="SUBROUTINE", subroutine=subroutine, text=text)
 
     return TriageDecision(action="SKIP")
 
