@@ -37,6 +37,8 @@ Rather than being a static desktop toy, `neon-pet` is meant to be an active **de
 ## Features
 
 - **Sits on your windows:** Walks across the desktop, climbs onto the titlebar of your active window, and perches there while you work (switching to dedicated seated poses for talking, thinking, working, headpats, and even falling asleep). Tracks X11 windows via `wmctrl` and `xprop` (`Follow Active Window`, `Roam Windows`, or `Off`), and tucks into the corner of maximized windows.
+- **Dances to your music (real-time BPM sync):** Listens to the desktop audio output via `parec` (`@DEFAULT_MONITOR@`) using a lightweight zero-token NumPy DSP pipeline (bass/percussion spectral flux + 70–185 BPM autocorrelation with octave-error correction and start/stop hysteresis). Distinguishes rhythmic music from speech/silence, starts the 24-frame rave routine automatically synced to the track's tempo, and stops when the music pauses (toggleable via **Dance to Music**, pauses in fullscreen).
+- **Two-layer autonomous loop:** Local Layer 1 collector (window titles with 20 s debounce, local time, interactions, exponential backoff — 0 tokens) feeds a cheap Layer 2 `SKIP`-gated triage model that can stay quiet, switch poses, drop a brief remark, or trigger a short routine (`Autonomous: Off / Quiet / Vision`).
 - **X11 desktop overlay (`PyQt6`):** Frameless, transparent, click-through alpha mask, always-on-top, sticky across all virtual desktops, with drag-and-drop and persisted position.
 - **True ICCCM *No Input* focus handling:** Sets `WindowDoesNotAcceptFocus` and strips `WM_TAKE_FOCUS` from `WM_PROTOCOLS`, so the pet stays visible on every workspace without stealing keyboard focus from your terminal or IRC client.
 - **Speech bubbles & bidirectional IPC:** Separate floating dark bubble with emoji fallback controlled over a local Unix socket (`pet.sock` / `pet-say`). Click interactions (`headpat`, `sleepy_tap`) are logged to `interactions.jsonl` and injected back into the agent via lifecycle hooks.
@@ -51,6 +53,7 @@ Rather than being a static desktop toy, `neon-pet` is meant to be an active **de
 - Python 3.12+
 - `PyQt6`, `Pillow`, `numpy`
 - `wmctrl` and `xprop` (optional, used for sticky workspaces, window tracking, and `WM_TAKE_FOCUS` stripping)
+- `parec` (optional, PipeWire / PulseAudio monitor capture for real-time **Dance to Music** beat detection)
 
 ## Usage
 
