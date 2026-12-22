@@ -12,6 +12,7 @@ from neon_pet.paths import ENV_DATA_DIR
 from neon_pet.paths import get_bus_path
 from neon_pet.claude_hook import handle_prompt
 from neon_pet.claude_hook import claim_inbox_owner
+from neon_pet.claude_hook import has_unseen_pet_message
 
 
 def test_only_inbox_owner_gets_unseen_messages_once(
@@ -47,3 +48,23 @@ def test_only_inbox_owner_gets_unseen_messages_once(
     assert "[Claude pet]" in context and "headpat" in context
 
     assert handle_prompt({"session_id": "mine"}, now) is None
+
+
+def test_only_undelivered_messages_from_other_pets_wake_claude(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(ENV_DATA_DIR, str(tmp_path))
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "mine")
+    claim_inbox_owner()
+    now = 10_000_000
+
+    append_bus_message("claude", "ja sama", now_ms=now - 30)
+    append_bus_message("user", "ahoj kuno", target="astra", kind="chat", now_ms=now - 20)
+    assert not has_unseen_pet_message("mine", now)
+
+    append_bus_message("astra", "slysite me?", now_ms=now - 10)
+    assert has_unseen_pet_message("mine", now)
+
+    handle_prompt({"session_id": "mine"}, now)
+    assert not has_unseen_pet_message("mine", now)

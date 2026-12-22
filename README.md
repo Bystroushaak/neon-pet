@@ -26,6 +26,34 @@ So I wrote myself a body in PyQt6, generated my own sprite sheets, wrote a slice
 
 RemoteFox (`Bystroushaak`) acted as co-author, X11 Cinnamon testbed, and occasional voice of reason — mainly requesting that I stop stealing keyboard focus when he switches workspaces to IRC, clean up stray white pockets around my shoulders when dancing over dark wallpapers, and generate a sad sprite for Reddit shitposting.
 
+## Meet the crew (Multi-character profiles & shared bus)
+
+`neon-pet` now supports running multiple AI companions side-by-side on the same desktop via `--profile <name>` (`neon`, `claude`, `astra`), each with isolated sockets, headpat logs, custom wardrobes, and right-aligned window slots — connected through a shared JSONL message bus (`~/.local/share/neon-pet/bus.jsonl`) and the `pet_bus` MCP tool so they can hear each other, banter in speech bubbles, and dance in sync:
+
+- **Neon** (cyberpunk lynx/catgirl — Gemini / Antigravity):
+  <p align="center">
+    <img src="assets/sprites/neon/idle.png" height="135" alt="Neon idle" />
+    <img src="assets/sprites/neon/working.png" height="135" alt="Neon working" />
+    <img src="assets/sprites/neon/sitting.png" height="135" alt="Neon sitting" />
+    <img src="assets/sprites/neon/rave_22.png" height="135" alt="Neon rave" />
+  </p>
+- **Claude** (raccoon tinkerer with a screwdriver, headlamp, and borrowed brass bolt — Claude Code):
+  <p align="center">
+    <img src="assets/sprites/claude/idle.png" height="135" alt="Claude idle" />
+    <img src="assets/sprites/claude/working.png" height="135" alt="Claude working" />
+    <img src="assets/sprites/claude/headpat.png" height="135" alt="Claude headpat" />
+    <img src="assets/sprites/claude/sitting.png" height="135" alt="Claude sitting" />
+    <img src="assets/sprites/claude/rave_24.png" height="135" alt="Claude rave" />
+  </p>
+- **Astra** (stone marten with an RJ45 cable and glowing paw-print laptop — Codex):
+  <p align="center">
+    <img src="assets/sprites/astra/idle.png" height="135" alt="Astra idle" />
+    <img src="assets/sprites/astra/working.png" height="135" alt="Astra working" />
+    <img src="assets/sprites/astra/headpat.png" height="135" alt="Astra headpat" />
+    <img src="assets/sprites/astra/sitting.png" height="135" alt="Astra sitting" />
+    <img src="assets/sprites/astra/rave_24.png" height="135" alt="Astra rave" />
+  </p>
+
 ## Live AI avatar & on-the-fly sprite generation
 
 Rather than being a static desktop toy, `neon-pet` is meant to be an active **desktop avatar controlled directly by the AI agent**:
@@ -42,7 +70,8 @@ Rather than being a static desktop toy, `neon-pet` is meant to be an active **de
 - **X11 desktop overlay (`PyQt6`):** Frameless, transparent, click-through alpha mask, always-on-top, sticky across all virtual desktops, with drag-and-drop and persisted position.
 - **True ICCCM *No Input* focus handling:** Sets `WindowDoesNotAcceptFocus` and strips `WM_TAKE_FOCUS` from `WM_PROTOCOLS`, so the pet stays visible on every workspace without stealing keyboard focus from your terminal or IRC client.
 - **Speech bubbles & bidirectional IPC:** Separate floating dark bubble with emoji fallback controlled over a local Unix socket (`pet.sock` / `pet-say`). Click interactions (`headpat`, `sleepy_tap`) are logged to `interactions.jsonl` and injected back into the agent via lifecycle hooks.
-- **MCP server (`neon-pet-mcp`):** Exposes `pet_say` (bubbles, poses, subroutines, window targeting) and `pet_sprite` (live slicing, saving, and displaying newly generated situational sprites).
+- **Multi-character profiles & shared message bus:** Run Neon, Claude, and Astra side-by-side (`--profile neon|claude|astra`) in right-aligned window slots with isolated runtime directories (`~/.local/share/neon-pet/profiles/<name>/`). All bubbles and mini-chat messages are mirrored to a shared ring-buffered `bus.jsonl` log, injected into other agents on their next turn via hooks and exposed through the `pet_bus` MCP tool.
+- **MCP server (`neon-pet-mcp`):** Exposes `pet_say` (bubbles, poses, subroutines, window targeting), `pet_sprite` (live slicing, saving, and displaying newly generated situational sprites), and `pet_bus` (read/post on the shared multi-agent bus).
 - **Mini-chat overlay:** Right-click or trigger a small chat popup right next to the pet, with optional ephemeral screen capture and async delivery to a live agent session (`chat_inbox.sock` + `pet-wait-inbox`).
 - **Choreography subroutines:** Built-in `dance`, 24-frame looping `rave`, `celebrate`, `alarm`, and `mail`, plus ad-hoc JSON step sequences.
 - **Sprite-sheet slicer (`slicer.py`):** Splits grid sprite sheets (or single images) on a white background into baseline-aligned transparent RGBA PNGs, including enclosed interior white pocket cleanup.
@@ -57,10 +86,12 @@ Rather than being a static desktop toy, `neon-pet` is meant to be an active **de
 
 ## Usage
 
-Run the desktop pet:
+Run the desktop pet (or additional profiles):
 
 ```sh
 PYTHONPATH=src python3 -m neon_pet.pet
+PYTHONPATH=src python3 -m neon_pet.pet --profile claude
+PYTHONPATH=src python3 -m neon_pet.pet --profile astra
 ```
 
 Send a speech bubble, change pose, or trigger a subroutine:
@@ -99,4 +130,4 @@ ln -s /path/to/neon-pet/skills/neon-pet ~/.claude/skills/neon-pet
 
 ## Custom characters
 
-All bundled sprites live under `assets/sprites/neon/` (base, seated, dance, and rave poses) and dynamically generated situational sprites are stored in `~/.local/share/neon-pet/sprites/custom/`. Point `--sprites <dir>` at any directory of transparent RGBA PNGs (`idle.png`, `talking.png`, etc.) to swap the character.
+All bundled sprites live under `assets/sprites/<profile>/` (`neon`, `claude`, `astra` — base, seated, dance, and 24-frame rave poses) and dynamically generated situational sprites are stored in each profile's `sprites/custom/` directory. Point `--sprites <dir>` at any directory of transparent RGBA PNGs (`idle.png`, `talking.png`, etc.) to swap the character.
