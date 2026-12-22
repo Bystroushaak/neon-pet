@@ -29,7 +29,7 @@ def test_mcp_initialize_and_tools_list() -> None:
     )
     assert list_resp is not None
     names = [tool["name"] for tool in list_resp["result"]["tools"]]
-    assert names == ["pet_say", "pet_sprite"]
+    assert names == ["pet_say", "pet_sprite", "pet_bus"]
 
 
 def test_mcp_pet_say_delivers_command_over_unix_socket(tmp_path: Path) -> None:

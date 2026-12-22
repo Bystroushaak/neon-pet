@@ -31,6 +31,7 @@ from PyQt6.QtWidgets import QVBoxLayout
 from PyQt6.QtWidgets import QApplication
 
 from neon_pet.paths import get_data_dir
+from neon_pet.bus import read_bus_messages
 from neon_pet.paths import get_screenshots_dir
 from neon_pet.paths import get_chat_session_path
 from neon_pet.paths import get_inbox_socket_path
@@ -104,6 +105,9 @@ def try_deliver_to_inbox(
     }
     if recent_pet_remarks:
         payload["recent_pet_remarks"] = recent_pet_remarks
+    recent_bus = read_bus_messages(limit=6)
+    if recent_bus:
+        payload["recent_bus"] = recent_bus
     try:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
             client.settimeout(0.35)

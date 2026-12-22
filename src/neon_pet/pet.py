@@ -38,6 +38,7 @@ from PyQt6.QtWidgets import QMenu
 from PyQt6.QtWidgets import QWidget
 from PyQt6.QtWidgets import QApplication
 
+from neon_pet.bus import append_bus_message
 from neon_pet.chat import PetChatPopup
 from neon_pet.paths import get_data_dir
 from neon_pet.paths import get_pid_path
@@ -1034,6 +1035,7 @@ class NeonPetWindow(QWidget):
 
     def _show_bubble(self, text: str, duration_ms: int = 0) -> None:
         self._bubble_text = text
+        append_bus_message(self._profile, text, kind="say")
         if duration_ms > 0:
             self._bubble_timer.start(duration_ms)
         else:
@@ -1250,6 +1252,7 @@ class NeonPetWindow(QWidget):
             return
 
         self._autonomous_state.record_user_interaction("mini_chat", time.monotonic())
+        append_bus_message("user", text, target=self._profile, kind="chat")
 
         screenshot_path: Path | None = None
         if include_screenshot:

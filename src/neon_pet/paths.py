@@ -26,13 +26,32 @@ def set_profile_name(profile: str) -> str:
     return cleaned
 
 
+def get_shared_data_dir() -> Path:
+    """Return the shared root data directory across all pet profiles."""
+    override = os.environ.get(ENV_DATA_DIR, "").strip()
+    if override:
+        return Path(override).expanduser()
+
+    return Path.home() / ".local" / "share" / "neon-pet"
+
+
+def get_bus_path() -> Path:
+    """Return the shared JSONL message bus path visible to all pet profiles."""
+    return get_shared_data_dir() / "bus.jsonl"
+
+
+def get_bus_seen_path() -> Path:
+    """Return the per-profile bus read cursor file path."""
+    return get_data_dir() / "bus_seen.json"
+
+
 def get_data_dir() -> Path:
     """Return the runtime data directory, honoring NEON_PET_DATA_DIR and profile."""
     override = os.environ.get(ENV_DATA_DIR, "").strip()
     if override:
         return Path(override).expanduser()
 
-    base = Path.home() / ".local" / "share" / "neon-pet"
+    base = get_shared_data_dir()
     profile = get_profile_name()
     if profile == DEFAULT_PROFILE:
         return base

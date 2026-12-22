@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from PyQt6.QtCore import QThread
 from PyQt6.QtCore import pyqtSignal
 
+from neon_pet.bus import read_bus_messages
 from neon_pet.chat import parse_agy_json_output
 from neon_pet.windows import run_x11_cmd
 from neon_pet.subroutines import SUBROUTINE_NAMES
@@ -154,6 +155,10 @@ class AutonomousState:
             "seconds_on_active_window": int(max(0.0, now - self._title_since)),
             "minutes_since_last_remark": minutes_since_say,
             "recent_interactions": list(self._recent_interactions),
+            "recent_bus": [
+                f"{m.get('from', '?')}: {m.get('text', '')}"
+                for m in read_bus_messages(limit=4)
+            ],
         }
 
     def recent_remarks(self) -> list[dict[str, object]]:

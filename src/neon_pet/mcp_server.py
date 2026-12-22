@@ -8,7 +8,10 @@ from typing import Any
 from pathlib import Path
 
 from neon_pet.say import send_command
+from neon_pet.bus import read_bus_messages
 from neon_pet.paths import get_socket_path
+from neon_pet.bus import append_bus_message
+from neon_pet.paths import get_profile_name
 from neon_pet.paths import get_custom_sprites_dir
 
 SERVER_NAME = "neon-pet"
@@ -98,6 +101,40 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
             "required": ["action"],
         },
     },
+    {
+        "name": "pet_bus",
+        "description": (
+            "Read recent messages spoken on the shared desktop pet bus across all "
+            "characters (Neon, Claude, Astra, user), or post a message to the bus."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string",
+                    "enum": ["read", "post"],
+                    "description": "Use 'read' to view recent bus messages or 'post' to publish one.",
+                },
+                "limit": {
+                    "type": "integer",
+                    "description": "Max number of recent messages to return for 'read' (default 20).",
+                },
+                "since_ms": {
+                    "type": "integer",
+                    "description": "Only return messages newer than this Unix ms timestamp.",
+                },
+                "text": {
+                    "type": "string",
+                    "description": "Message text to post for action='post'.",
+                },
+                "to": {
+                    "type": "string",
+                    "description": "Target profile or 'all' (default 'all').",
+                },
+            },
+            "required": ["action"],
+        },
+    },
 ]
 
 
@@ -178,6 +215,35 @@ def dispatch_tool_call(
     arguments = params.get("arguments") or {}
 
     try:
+        if tool_name == "pet_bus":
+            action = str(arguments.get("action", "read")).strip().lower()
+            if action == "read":
+                limit = int(arguments.get("limit", 20) or 20)
+                since_ms = int(arguments.get("since_ms", 0) or 0)
+                messages = read_bus_messages(limit=limit, since_ms=since_ms)
+                text = json.dumps({"ok": True, "messages": messages}, ensure_ascii=False)
+                return jsonrpc_result(
+                    request_id,
+                    {"content": [{"type": "text", "text": text}], "isError": False},
+                )
+            if action == "post":
+                msg_text = str(arguments.get("text", "")).strip()
+                if not msg_text:
+                    raise ValueError("pet_bus post requires non-empty text")
+                target_actor = str(arguments.get("to", "all")).strip() or "all"
+                entry = append_bus_message(
+                    get_profile_name(),
+                    msg_text,
+                    target=target_actor,
+                    kind="post",
+                )
+                text = json.dumps({"ok": True, "entry": entry}, ensure_ascii=False)
+                return jsonrpc_result(
+                    request_id,
+                    {"content": [{"type": "text", "text": text}], "isError": False},
+                )
+            raise ValueError(f"unsupported pet_bus action: {action}")
+
         if tool_name == "pet_sprite" and str(arguments.get("action", "")) == "list":
             custom_dir = get_custom_sprites_dir()
             sprites = (

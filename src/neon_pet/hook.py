@@ -11,7 +11,9 @@ from collections import Counter
 
 from neon_pet.paths import get_seen_path
 from neon_pet.paths import get_socket_path
+from neon_pet.paths import get_profile_name
 from neon_pet.paths import get_interactions_path
+from neon_pet.bus import consume_unseen_bus_messages
 from neon_pet.paths import get_active_conversation_path
 
 MAX_EVENT_AGE_MS = 15 * 60 * 1000
@@ -68,11 +70,18 @@ def handle_hook_event(payload: dict[str, object], now_ms: int) -> dict[str, obje
         if conversation_id and conversation_id != "default":
             record_active_conversation(conversation_id, now_ms)
         send_pet_pose("thinking", duration_ms=15000)
-        note = consume_interactions(conversation_id, now_ms)
-        if note is not None:
+        notes = [
+            part
+            for part in (
+                consume_interactions(conversation_id, now_ms),
+                consume_unseen_bus_messages(get_profile_name(), conversation_id, now_ms),
+            )
+            if part is not None
+        ]
+        if notes:
             return {
                 "injectSteps": [
-                    {"systemMessage": {"systemMessage": note}},
+                    {"systemMessage": {"systemMessage": "\n".join(notes)}},
                 ]
             }
 
