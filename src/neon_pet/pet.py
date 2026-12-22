@@ -529,6 +529,10 @@ class NeonPetWindow(QWidget):
         self._autonomous_timer.timeout.connect(self._tick_autonomous)
         self._autonomous_timer.start(POLL_INTERVAL_MS)
 
+        self._double_click_timer = QTimer(self)
+        self._double_click_timer.setSingleShot(True)
+        self._double_click_timer.timeout.connect(self.open_chat_popup)
+
         self._configure_window()
         self._resize_to_sprite()
         self._restore_position()
@@ -1123,9 +1127,13 @@ class NeonPetWindow(QWidget):
             self._sync_bubble_window()
 
     def mousePressEvent(self, event) -> None:
-        """Start dragging or handle bubble dismissal and context menu."""
+        """Start dragging or handle bubble dismissal, context menu, middle/triple click."""
         if event.button() == Qt.MouseButton.RightButton:
             self._show_context_menu(event.globalPosition().toPoint())
+            return
+
+        if event.button() == Qt.MouseButton.MiddleButton:
+            self.trigger_autonomous_now()
             return
 
         if event.button() != Qt.MouseButton.LeftButton:
@@ -1134,6 +1142,14 @@ class NeonPetWindow(QWidget):
         local_pos = event.position()
         if self._bubble_text and self._bubble_rect.contains(local_pos):
             self._clear_bubble()
+            return
+
+        if self._double_click_timer.isActive():
+            self._double_click_timer.stop()
+            self._press_global = None
+            self._press_window_pos = None
+            self._dragging = False
+            self.trigger_autonomous_now()
             return
 
         self._press_global = event.globalPosition().toPoint()
@@ -1170,14 +1186,14 @@ class NeonPetWindow(QWidget):
         self._dragging = False
 
     def mouseDoubleClickEvent(self, event) -> None:
-        """Open the mini-chat popup on a left double-click on the pet."""
+        """Delay mini-chat popup briefly so a third click can trigger autonomous triage."""
         if event.button() != Qt.MouseButton.LeftButton:
             return
 
         if self._bubble_text and self._bubble_rect.contains(event.position()):
             return
 
-        self.open_chat_popup()
+        self._double_click_timer.start(240)
 
     def closeEvent(self, event) -> None:
         """Close auxiliary windows and stop background audio monitor when exiting."""
@@ -1292,7 +1308,7 @@ class NeonPetWindow(QWidget):
             auto_menu.addAction(action)
         auto_menu.addSeparator()
         trigger_now_action = QAction("Trigger Now", auto_menu)
-        trigger_now_action.triggered.connect(lambda _checked=False: self._tick_autonomous(force=True))
+        trigger_now_action.triggered.connect(lambda _checked=False: self.trigger_autonomous_now())
         auto_menu.addAction(trigger_now_action)
 
         sub_menu = menu.addMenu("Subroutines")
@@ -1364,6 +1380,13 @@ class NeonPetWindow(QWidget):
             return
         if not self._autonomous_timer.isActive():
             self._autonomous_timer.start(POLL_INTERVAL_MS)
+
+    def trigger_autonomous_now(self) -> None:
+        """Manually trigger Layer 2 autonomous triage with quick visual feedback."""
+        self._trigger_hop()
+        if not self._subroutine_steps and not self._bubble_text:
+            self.set_pose("thinking", duration_ms=10000)
+        self._tick_autonomous(force=True)
 
     def _tick_autonomous(self, force: bool = False) -> None:
         if os.environ.get("QT_QPA_PLATFORM") == "offscreen":

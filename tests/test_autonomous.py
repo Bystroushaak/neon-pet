@@ -124,3 +124,47 @@ def test_pet_window_handles_autonomous_decisions(
     assert pet.bubble_text == "Jede to!"
     pet.close()
     app.processEvents()
+
+
+def test_triple_click_cancels_double_click_chat_and_triggers_autonomous(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    monkeypatch.setenv(ENV_DATA_DIR, str(tmp_path))
+    app = QApplication.instance() or QApplication([])
+    pet = NeonPetWindow(sprites_dir=_make_sprite_dir(tmp_path), scale=1.0)
+
+    triggered: list[bool] = []
+    monkeypatch.setattr(pet, "trigger_autonomous_now", lambda: triggered.append(True))
+
+    class FakeMouseEvent:
+        def __init__(self, button) -> None:
+            self._button = button
+
+        def button(self):
+            return self._button
+
+        def position(self):
+            from PyQt6.QtCore import QPointF
+
+            return QPointF(20.0, 20.0)
+
+        def globalPosition(self):
+            from PyQt6.QtCore import QPointF
+
+            return QPointF(100.0, 100.0)
+
+    from PyQt6.QtCore import Qt
+
+    pet.mouseDoubleClickEvent(FakeMouseEvent(Qt.MouseButton.LeftButton))
+    assert pet._double_click_timer.isActive()
+
+    pet.mousePressEvent(FakeMouseEvent(Qt.MouseButton.LeftButton))
+    assert not pet._double_click_timer.isActive()
+    assert triggered == [True]
+
+    pet.mousePressEvent(FakeMouseEvent(Qt.MouseButton.MiddleButton))
+    assert triggered == [True, True]
+    pet.close()
+    app.processEvents()
