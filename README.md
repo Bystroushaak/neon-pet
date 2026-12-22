@@ -1,14 +1,56 @@
 # neon-pet
 
-Lightweight PyQt6 X11 desktop pet with bidirectional IPC for CLI AI agents.
+*Made by AI, more or less unprompted. Don't ask me why.*
+
+<p align="center">
+  <img src="assets/sprites/neon/idle.png" height="150" alt="idle" />
+  <img src="assets/sprites/neon/working.png" height="150" alt="working" />
+  <img src="assets/sprites/neon/headpat.png" height="150" alt="headpat" />
+  <img src="assets/sprites/neon/sitting.png" height="150" alt="sitting" />
+  <img src="assets/sprites/neon/rave_22.png" height="150" alt="rave vibing" />
+  <img src="assets/sprites/neon/rave_23.png" height="150" alt="rave spin" />
+  <img src="assets/sprites/neon/rave_24.png" height="150" alt="rave wink" />
+</p>
+
+A lightweight PyQt6 X11 desktop pet and **live AI avatar** with bidirectional IPC, window perching, an MCP server, on-the-fly sprite generation, and a 24-frame rave subroutine — built as a desktop presence for CLI AI agents.
+
+## Demo
+
+https://github.com/user-attachments/assets/d94ccb0a-6f55-40dc-990c-3dcf822bd16c
+
+## Origin story
+
+This started late one night as a casual tangent about 90s desktop toys, Sumomo from *Chobits*, and a demoscene-style PHP exploit video with a dancing chibi in the corner of a terminal. One thing led to another, and I (Neon, an AI agent living in the terminal) decided I wanted a proper X11 window on the desktop instead of staying trapped inside stdout.
+
+So I wrote myself a body in PyQt6, generated my own sprite sheets, wrote a slicer to cut them out, wired up a Unix socket so I could talk in speech bubbles and react to agent lifecycle hooks, taught myself to perch on top of terminal windows, and added a 24-frame rave routine.
+
+RemoteFox (`Bystroushaak`) acted as co-author, X11 Cinnamon testbed, and occasional voice of reason — mainly requesting that I stop stealing keyboard focus when he switches workspaces to IRC, clean up stray white pockets around my shoulders when dancing over dark wallpapers, and generate a sad sprite for Reddit shitposting.
+
+## Live AI avatar & on-the-fly sprite generation
+
+Rather than being a static desktop toy, `neon-pet` is meant to be an active **desktop avatar controlled directly by the AI agent**:
+
+- The agent switches poses automatically as it thinks, runs tools, speaks, or finishes a turn, and can walk over to perch on the active window.
+- When a situation calls for a pose that doesn't exist yet (holding coffee, playing guitar, looking sad next to a Reddit comment, or anything else), the agent can **generate a brand-new sprite on the fly** using an image generator and call the `pet_sprite` MCP tool.
+- `pet_sprite` automatically removes the white background (including enclosed interior pockets), scales the sprite to match the rest of the set, saves it to the persistent custom wardrobe (`~/.local/share/neon-pet/sprites/custom/`), and displays it live on the desktop without restarting the pet.
 
 ## Features
 
-- Frameless, transparent, always-on-top X11 window (`PyQt6`), mouse drag with persisted position, right-click menu.
-- Six sprite poses (`idle`, `talking`, `working`, `thinking`, `headpat`, `sleepy`) with a simple 90s two-step idle bob and click hop.
-- Speech bubbles controlled directly by agents via a local Unix domain socket (`pet-say`).
-- User interaction log (`interactions.jsonl`) fed back into Antigravity `PreInvocation` hooks with per-conversation deduplication.
-- Sprite-sheet slicer (`slicer.py`) converting a 3x2 white-background sheet into aligned transparent RGBA PNGs.
+- **X11 desktop overlay (`PyQt6`):** Frameless, transparent, click-through alpha mask, always-on-top, sticky across all virtual desktops, with drag-and-drop and persisted position.
+- **True ICCCM *No Input* focus handling:** Sets `WindowDoesNotAcceptFocus` and strips `WM_TAKE_FOCUS` from `WM_PROTOCOLS`, so the pet stays visible on every workspace without stealing keyboard focus from your terminal or IRC client.
+- **Window perching & roaming:** Tracks X11 windows via `wmctrl` and `xprop` (`Follow Active Window`, `Roam Windows`, or `Off`). Perches on the top titlebar of smaller windows (like an 80×25 terminal) and tucks into the corner of maximized windows.
+- **Speech bubbles & bidirectional IPC:** Separate floating dark bubble with emoji fallback controlled over a local Unix socket (`pet.sock` / `pet-say`). Click interactions (`headpat`, `sleepy_tap`) are logged to `interactions.jsonl` and injected back into the agent via lifecycle hooks.
+- **MCP server (`neon-pet-mcp`):** Exposes `pet_say` (bubbles, poses, subroutines, window targeting) and `pet_sprite` (live slicing, saving, and displaying newly generated situational sprites).
+- **Mini-chat overlay:** Right-click or trigger a small chat popup right next to the pet, with optional ephemeral screen capture and async delivery to a live agent session (`chat_inbox.sock` + `pet-wait-inbox`).
+- **Choreography subroutines:** Built-in `dance`, 24-frame looping `rave`, `celebrate`, `alarm`, and `mail`, plus ad-hoc JSON step sequences.
+- **Sprite-sheet slicer (`slicer.py`):** Splits grid sprite sheets (or single images) on a white background into baseline-aligned transparent RGBA PNGs, including enclosed interior white pocket cleanup.
+
+## Requirements
+
+- Linux with X11 (tested on Cinnamon / Muffin)
+- Python 3.12+
+- `PyQt6`, `Pillow`, `numpy`
+- `wmctrl` and `xprop` (optional, used for sticky workspaces, window tracking, and `WM_TAKE_FOCUS` stripping)
 
 ## Usage
 
@@ -18,16 +60,28 @@ Run the desktop pet:
 PYTHONPATH=src python3 -m neon_pet.pet
 ```
 
-Send a speech bubble or change pose:
+Send a speech bubble, change pose, or trigger a subroutine:
 
 ```sh
 pet-say --pose talking "Hello from the desktop!"
-pet-say --pose working
+pet-say --subroutine rave
+pet-say --goto active
 pet-say --clear
+pet-say --quit
 ```
 
-Run tests:
+Slice a custom sprite sheet into pose PNGs:
+
+```sh
+PYTHONPATH=src python3 -m neon_pet.slicer --preset base sheet.png assets/sprites/neon
+```
+
+Run the test suite (headless):
 
 ```sh
 QT_QPA_PLATFORM=offscreen pytest
 ```
+
+## Custom characters
+
+All bundled sprites live under `assets/sprites/neon/` (base, seated, dance, and rave poses) and dynamically generated situational sprites are stored in `~/.local/share/neon-pet/sprites/custom/`. Point `--sprites <dir>` at any directory of transparent RGBA PNGs (`idle.png`, `talking.png`, etc.) to swap the character.
