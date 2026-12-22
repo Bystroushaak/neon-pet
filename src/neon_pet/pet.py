@@ -1225,7 +1225,12 @@ class NeonPetWindow(QWidget):
         self._show_bubble("Looking at screen..." if screenshot_path is not None else "...", duration_ms=0)
         self.set_pose("thinking", duration_ms=0)
 
-        worker = AgyChatWorker(text, screenshot_path=screenshot_path, parent=self)
+        worker = AgyChatWorker(
+            text,
+            screenshot_path=screenshot_path,
+            recent_pet_remarks=self._autonomous_state.recent_remarks(),
+            parent=self,
+        )
         worker.delivered_to_inbox.connect(self._on_chat_delivered_to_inbox)
         worker.replied.connect(self._on_chat_replied)
         worker.failed.connect(self._on_chat_failed)

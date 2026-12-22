@@ -54,6 +54,16 @@ def test_autonomous_state_backoff_and_interaction_reset() -> None:
     assert state.current_cooldown_seconds() == 60
 
 
+def test_autonomous_state_tracks_recent_remarks() -> None:
+    state = AutonomousState(mode="quiet")
+    state.mark_triaged(10.0, TriageDecision(action="SAY", pose="talking", text="Hi!"))
+    state.mark_triaged(20.0, TriageDecision(action="SKIP"))
+    state.mark_triaged(25.0, TriageDecision(action="SUBROUTINE", subroutine="rave", text="Jedem!"))
+    state.mark_triaged(30.0, TriageDecision(action="SAY", pose="talking", text="Třetí"))
+    state.mark_triaged(35.0, TriageDecision(action="SAY", pose="talking", text="Čtvrtá"))
+    assert [r["text"] for r in state.recent_remarks()] == ["Jedem!", "Třetí", "Čtvrtá"]
+
+
 def test_interaction_before_first_triage_does_not_arm_cooldown() -> None:
     state = AutonomousState(mode="quiet", debounce_seconds=20.0, cooldowns=(480, 1200, 2700))
     state.record_user_interaction("headpat", now=5.0)

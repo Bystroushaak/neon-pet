@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import re
 import json
+import time
 import shutil
 import subprocess
 from pathlib import Path
@@ -27,6 +28,7 @@ TRIAGE_TIMEOUT_SECONDS = 45
 BACKOFF_COOLDOWN_SECONDS = (4 * 60, 12 * 60, 30 * 60)
 MAX_RECENT_TITLES = 6
 MAX_RECENT_INTERACTIONS = 5
+MAX_RECENT_REMARKS = 3
 
 
 @dataclass(frozen=True)
@@ -67,6 +69,7 @@ class AutonomousState:
         self._title_since = 0.0
         self._recent_titles: deque[str] = deque(maxlen=MAX_RECENT_TITLES)
         self._recent_interactions: deque[str] = deque(maxlen=MAX_RECENT_INTERACTIONS)
+        self._recent_remarks: deque[dict[str, object]] = deque(maxlen=MAX_RECENT_REMARKS)
         self._has_fresh_interaction = False
         self._last_triage_at = 0.0
         self._last_triaged_title = ""
@@ -153,12 +156,24 @@ class AutonomousState:
             "recent_interactions": list(self._recent_interactions),
         }
 
+    def recent_remarks(self) -> list[dict[str, object]]:
+        """Return recent autonomous bubble texts so mini-chat replies have context."""
+        return list(self._recent_remarks)
+
     def mark_triaged(self, now: float, decision: TriageDecision) -> None:
         """Update timers and backoff counters after a Layer 2 triage completes."""
         self._last_triage_at = now
         self._last_triaged_title = self._current_title
         self._has_fresh_interaction = False
         self._recent_interactions.clear()
+
+        if decision.text:
+            self._recent_remarks.append(
+                {
+                    "at": int(time.time() * 1000),
+                    "text": decision.text,
+                }
+            )
 
         if decision.action == "SAY":
             self._last_say_at = now

@@ -44,8 +44,10 @@ def test_build_agy_command_and_prompt_formatting(tmp_path: Path) -> None:
         "What is on screen?",
         screenshot_path=shot,
         screen_summary="Terminal showing pytest green.",
+        recent_pet_remarks=[{"at": 1000, "text": "Pracuješ?"}],
     )
     assert "Terminal showing pytest green." in prompt_with_summary
+    assert "Pracuješ?" in prompt_with_summary
     assert str(shot) in prompt_with_summary
 
     summary_cmd = build_summary_command(shot)
@@ -130,6 +132,7 @@ def test_live_inbox_roundtrip(tmp_path: Path) -> None:
                 "Hey from pet",
                 screenshot_path=tmp_path / "shot.png",
                 screen_summary="Firefox with docs.",
+                recent_pet_remarks=[{"at": 1000, "text": "Co hledáš?"}],
                 socket_path=sock_path,
             )
             if delivered:
@@ -142,6 +145,7 @@ def test_live_inbox_roundtrip(tmp_path: Path) -> None:
     assert received[0]["message"] == "Hey from pet"
     assert received[0]["screenshot"] == str(tmp_path / "shot.png")
     assert received[0]["screen_summary"] == "Firefox with docs."
+    assert received[0]["recent_pet_remarks"] == [{"at": 1000, "text": "Co hledáš?"}]
 
 
 def test_chat_popup_emits_submitted(qt_app: QApplication) -> None:

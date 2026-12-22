@@ -72,6 +72,7 @@ def try_deliver_to_inbox(
     message: str,
     screenshot_path: Path | None = None,
     screen_summary: str | None = None,
+    recent_pet_remarks: list[dict[str, object]] | None = None,
     socket_path: Path | None = None,
 ) -> bool:
     """
@@ -81,6 +82,7 @@ def try_deliver_to_inbox(
         message: User message text.
         screenshot_path: Optional captured screenshot path.
         screen_summary: Optional short text summary of the screenshot.
+        recent_pet_remarks: Optional recent autonomous bubble texts shown by the pet.
         socket_path: Optional override for the inbox Unix socket path.
 
     Returns:
@@ -90,12 +92,14 @@ def try_deliver_to_inbox(
     if not target.exists():
         return False
 
-    payload = {
+    payload: dict[str, object] = {
         "at": int(time.time() * 1000),
         "message": message,
         "screenshot": str(screenshot_path) if screenshot_path is not None else None,
         "screen_summary": screen_summary,
     }
+    if recent_pet_remarks:
+        payload["recent_pet_remarks"] = recent_pet_remarks
     try:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
             client.settimeout(0.35)
@@ -233,12 +237,20 @@ def format_pet_prompt(
     message: str,
     screenshot_path: Path | None = None,
     screen_summary: str | None = None,
+    recent_pet_remarks: list[dict[str, object]] | None = None,
 ) -> str:
     """Wrap a user message with concise speech-bubble instructions and optional screen context."""
     header = (
         "[Neon Pet mini-chat] Your reply will be shown in a small desktop speech bubble. "
         "Keep it concise (1-3 short sentences, plain text without markdown)."
     )
+    if recent_pet_remarks:
+        lines = [str(item.get("text", "")).strip() for item in recent_pet_remarks]
+        lines = [line for line in lines if line]
+        if lines:
+            header += "\nRecent autonomous pet bubbles the user may be replying to: " + " | ".join(
+                lines
+            )
     if screenshot_path is not None:
         if screen_summary:
             header += (
@@ -365,11 +377,13 @@ class AgyChatWorker(QThread):
         self,
         message: str,
         screenshot_path: Path | None = None,
+        recent_pet_remarks: list[dict[str, object]] | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self._message = message
         self._screenshot_path = screenshot_path
+        self._recent_pet_remarks = recent_pet_remarks or []
 
     def run(self) -> None:
         """Summarize optional screenshot, deliver to live inbox if present, else invoke agy."""
@@ -381,6 +395,7 @@ class AgyChatWorker(QThread):
             self._message,
             screenshot_path=self._screenshot_path,
             screen_summary=screen_summary,
+            recent_pet_remarks=self._recent_pet_remarks,
         ):
             self.delivered_to_inbox.emit()
             return
@@ -393,6 +408,7 @@ class AgyChatWorker(QThread):
             self._message,
             screenshot_path=self._screenshot_path,
             screen_summary=screen_summary,
+            recent_pet_remarks=self._recent_pet_remarks,
         )
         conv_id, is_active = resolve_target_conversation_id()
         cmd = build_agy_command(prompt, conv_id)
