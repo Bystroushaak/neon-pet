@@ -1,0 +1,305 @@
+"""Two-layer autonomous observation and low-cost SKIP-gated triage for Neon Pet."""
+
+from __future__ import annotations
+
+import os
+import re
+import json
+import shutil
+import subprocess
+from pathlib import Path
+from datetime import datetime
+from collections import deque
+from dataclasses import dataclass
+
+from PyQt6.QtCore import QThread
+from PyQt6.QtCore import pyqtSignal
+
+from neon_pet.chat import parse_agy_json_output
+from neon_pet.windows import run_x11_cmd
+
+AUTONOMOUS_MODES = ("off", "quiet", "vision")
+DEFAULT_TRIAGE_MODEL = "Gemini Hydrogen (Low)"
+DEBOUNCE_SECONDS = 20.0
+POLL_INTERVAL_MS = 5000
+TRIAGE_TIMEOUT_SECONDS = 45
+BACKOFF_COOLDOWN_SECONDS = (8 * 60, 20 * 60, 45 * 60)
+MAX_RECENT_TITLES = 6
+MAX_RECENT_INTERACTIONS = 5
+
+
+@dataclass(frozen=True)
+class TriageDecision:
+    """Result returned by the Layer 2 autonomous triage model."""
+
+    action: str
+    pose: str | None = None
+    text: str | None = None
+
+
+def is_window_fullscreen(window_id: int | None) -> bool:
+    """Return True when the given X11 window currently has `_NET_WM_STATE_FULLSCREEN`."""
+    if window_id is None or os.environ.get("QT_QPA_PLATFORM") == "offscreen":
+        return False
+
+    if not shutil.which("xprop"):
+        return False
+
+    out = run_x11_cmd(["xprop", "-id", hex(window_id), "_NET_WM_STATE"])
+    return "_NET_WM_STATE_FULLSCREEN" in out
+
+
+class AutonomousState:
+    """Layer 1 local signal collector, debouncer, and exponential-backoff gate (0 tokens)."""
+
+    def __init__(
+        self,
+        mode: str = "quiet",
+        debounce_seconds: float = DEBOUNCE_SECONDS,
+        cooldowns: tuple[int, ...] = BACKOFF_COOLDOWN_SECONDS,
+    ) -> None:
+        self._mode = mode if mode in AUTONOMOUS_MODES else "quiet"
+        self._debounce_seconds = debounce_seconds
+        self._cooldowns = cooldowns
+        self._current_title = ""
+        self._title_since = 0.0
+        self._recent_titles: deque[str] = deque(maxlen=MAX_RECENT_TITLES)
+        self._recent_interactions: deque[str] = deque(maxlen=MAX_RECENT_INTERACTIONS)
+        self._has_fresh_interaction = False
+        self._last_triage_at = 0.0
+        self._last_triaged_title = ""
+        self._last_say_at: float | None = None
+        self._ignored_count = 0
+
+    @property
+    def mode(self) -> str:
+        """Current autonomous mode (`off`, `quiet`, or `vision`)."""
+        return self._mode
+
+    @property
+    def ignored_count(self) -> int:
+        """Number of consecutive autonomous remarks without a subsequent user interaction."""
+        return self._ignored_count
+
+    def set_mode(self, mode: str) -> None:
+        """Switch autonomous mode (`off`, `quiet`, or `vision`)."""
+        if mode in AUTONOMOUS_MODES:
+            self._mode = mode
+
+    def current_cooldown_seconds(self) -> int:
+        """Return active cooldown duration based on consecutive ignored remarks."""
+        idx = min(self._ignored_count, len(self._cooldowns) - 1)
+        return self._cooldowns[idx]
+
+    def observe_window(self, title: str, now: float) -> None:
+        """Record the currently focused window title and track how long it stayed focused."""
+        cleaned = title.strip()
+        if not cleaned or cleaned == self._current_title:
+            return
+
+        if self._current_title and (
+            not self._recent_titles or self._recent_titles[-1] != self._current_title
+        ):
+            self._recent_titles.append(self._current_title)
+        self._current_title = cleaned
+        self._title_since = now
+
+    def record_user_interaction(self, kind: str, now: float) -> None:
+        """Reset backoff when the user pets or chats with Neon."""
+        self._ignored_count = 0
+        self._recent_interactions.append(kind)
+        self._has_fresh_interaction = True
+        if self._last_triage_at == 0.0:
+            self._last_triage_at = now
+
+    def should_trigger(
+        self,
+        now: float,
+        *,
+        is_fullscreen: bool,
+        is_agent_busy: bool,
+    ) -> bool:
+        """Return True when Layer 1 signals justify calling the Layer 2 triage gate."""
+        if self._mode == "off" or is_fullscreen or is_agent_busy:
+            return False
+
+        if not self._current_title:
+            return False
+
+        if (now - self._title_since) < self._debounce_seconds:
+            return False
+
+        cooldown = self.current_cooldown_seconds()
+        if self._last_triage_at > 0.0 and (now - self._last_triage_at) < cooldown:
+            return False
+
+        title_changed = self._current_title != self._last_triaged_title
+        long_same_window = self._last_triage_at > 0.0 and (now - self._last_triage_at) >= cooldown * 2
+        return title_changed or long_same_window or self._has_fresh_interaction
+
+    def build_context(self, now: float, now_dt: datetime) -> dict[str, object]:
+        """Build a compact JSON-serializable observation payload for Layer 2 triage."""
+        minutes_since_say = (
+            round((now - self._last_say_at) / 60.0, 1) if self._last_say_at is not None else None
+        )
+        return {
+            "local_time": now_dt.strftime("%H:%M"),
+            "weekday": now_dt.strftime("%A"),
+            "active_window": self._current_title,
+            "previous_windows": list(self._recent_titles),
+            "seconds_on_active_window": int(max(0.0, now - self._title_since)),
+            "minutes_since_last_remark": minutes_since_say,
+            "recent_interactions": list(self._recent_interactions),
+        }
+
+    def mark_triaged(self, now: float, decision: TriageDecision) -> None:
+        """Update timers and backoff counters after a Layer 2 triage completes."""
+        self._last_triage_at = now
+        self._last_triaged_title = self._current_title
+        self._has_fresh_interaction = False
+        self._recent_interactions.clear()
+
+        if decision.action == "SAY":
+            self._last_say_at = now
+            self._ignored_count += 1
+
+
+def build_triage_prompt(
+    context: dict[str, object],
+    available_poses: list[str],
+    screenshot_path: Path | None = None,
+) -> str:
+    """Build the compact Layer 2 triage prompt with a strong default bias toward SKIP."""
+    poses_str = ", ".join(available_poses)
+    vision_note = ""
+    if screenshot_path is not None:
+        vision_note = (
+            f"\nOptional screenshot attached at {screenshot_path} — inspect it with read_file "
+            "only if the window title alone isn't enough."
+        )
+
+    return (
+        "You are Neon, a compact X11 desktop pet (chibi cyberpunk lynx/cat-girl) watching quietly "
+        "over your user's desktop. Decide whether to stay silent (default!) or react briefly.\n\n"
+        "STRONG BIAS TOWARD SILENCE: Return SKIP roughly 85-90% of the time. Only speak (SAY) "
+        "when there is genuinely something witty, warm, or timely to remark on (late night coding, "
+        "interesting shift in activity, fun video/article, long stretch without a break). "
+        "Use POSE for subtle nonverbal reactions without text (e.g. sleepy late at night, "
+        "working while coding, sitting_coffee in the morning).\n\n"
+        f"Available poses: {poses_str}\n"
+        f"Desktop snapshot: {json.dumps(context, ensure_ascii=False)}"
+        f"{vision_note}\n\n"
+        "Respond with ONLY one JSON object (no markdown, no explanation):\n"
+        '- {"action": "SKIP"}\n'
+        '- {"action": "POSE", "pose": "<pose_name>"}\n'
+        '- {"action": "SAY", "pose": "<pose_name>", "text": "<1-2 short natural Czech sentences, plain text>"}'
+    )
+
+
+def parse_triage_decision(raw_text: str) -> TriageDecision:
+    """Parse Layer 2 model text into a validated TriageDecision, failing safe to SKIP."""
+    cleaned = raw_text.strip()
+    if not cleaned:
+        return TriageDecision(action="SKIP")
+
+    fence_match = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", cleaned, flags=re.DOTALL)
+    candidate = fence_match.group(1) if fence_match is not None else cleaned
+
+    if not candidate.startswith("{"):
+        brace_match = re.search(r"\{.*\}", candidate, flags=re.DOTALL)
+        if brace_match is None:
+            return TriageDecision(action="SKIP")
+        candidate = brace_match.group(0)
+
+    try:
+        data = json.loads(candidate)
+    except ValueError:
+        return TriageDecision(action="SKIP")
+
+    if not isinstance(data, dict):
+        return TriageDecision(action="SKIP")
+
+    action = str(data.get("action", "SKIP")).strip().upper()
+    if action == "POSE":
+        pose = str(data.get("pose", "")).strip()
+        if not pose:
+            return TriageDecision(action="SKIP")
+        return TriageDecision(action="POSE", pose=pose)
+
+    if action == "SAY":
+        text = str(data.get("text", "")).strip()
+        pose = str(data.get("pose", "talking")).strip() or "talking"
+        if not text:
+            return TriageDecision(action="SKIP")
+        return TriageDecision(action="SAY", pose=pose, text=text)
+
+    return TriageDecision(action="SKIP")
+
+
+def run_triage_query(
+    prompt: str,
+    model: str = DEFAULT_TRIAGE_MODEL,
+) -> TriageDecision:
+    """Invoke the cheap triage model via `agy -p` and parse its JSON decision."""
+    if not shutil.which("agy"):
+        return TriageDecision(action="SKIP")
+
+    cmd = [
+        "agy",
+        "--model",
+        model,
+        "--output-format",
+        "json",
+        "--dangerously-skip-permissions",
+        "-p",
+        prompt,
+    ]
+    try:
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            timeout=TRIAGE_TIMEOUT_SECONDS,
+            check=False,
+        )
+        reply, _ = parse_agy_json_output(proc.stdout)
+        return parse_triage_decision(reply)
+    except (subprocess.TimeoutExpired, RuntimeError, OSError):
+        return TriageDecision(action="SKIP")
+
+
+class AutonomousTriageWorker(QThread):
+    """Background worker executing one Layer 2 autonomous triage query."""
+
+    decided = pyqtSignal(object)
+
+    def __init__(
+        self,
+        context: dict[str, object],
+        available_poses: list[str],
+        screenshot_path: Path | None = None,
+        model: str = DEFAULT_TRIAGE_MODEL,
+        parent=None,
+    ) -> None:
+        super().__init__(parent)
+        self._context = context
+        self._available_poses = available_poses
+        self._screenshot_path = screenshot_path
+        self._model = model
+
+    def run(self) -> None:
+        """Run the cheap triage query and remove any temporary vision screenshot afterward."""
+        try:
+            prompt = build_triage_prompt(
+                self._context,
+                self._available_poses,
+                screenshot_path=self._screenshot_path,
+            )
+            decision = run_triage_query(prompt, model=self._model)
+            self.decided.emit(decision)
+        finally:
+            if self._screenshot_path is not None:
+                try:
+                    self._screenshot_path.unlink()
+                except OSError:
+                    pass

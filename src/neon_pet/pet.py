@@ -14,6 +14,7 @@ import socket
 import argparse
 import subprocess
 from pathlib import Path
+from datetime import datetime
 from collections.abc import Callable
 
 from PyQt6.QtGui import QPen
@@ -50,6 +51,12 @@ from neon_pet.subroutines import parse_custom_steps
 from neon_pet.paths import get_interactions_path
 from neon_pet.slicer import slice_single_sprite
 from neon_pet.windows import find_target_window
+from neon_pet.autonomous import AUTONOMOUS_MODES
+from neon_pet.autonomous import POLL_INTERVAL_MS
+from neon_pet.autonomous import AutonomousState
+from neon_pet.autonomous import TriageDecision
+from neon_pet.autonomous import is_window_fullscreen
+from neon_pet.autonomous import AutonomousTriageWorker
 from neon_pet.windows import compute_perch_position
 from neon_pet.chat import capture_screen_screenshot
 from neon_pet.chat import clear_chat_conversation_id
@@ -483,6 +490,8 @@ class NeonPetWindow(QWidget):
         self._chat_popup = PetChatPopup()
         self._chat_popup.submitted.connect(self._on_chat_submitted)
         self._chat_worker: AgyChatWorker | None = None
+        self._autonomous_state = AutonomousState(mode="quiet")
+        self._autonomous_worker: AutonomousTriageWorker | None = None
 
         self._pose_timer = QTimer(self)
         self._pose_timer.setSingleShot(True)
@@ -510,6 +519,10 @@ class NeonPetWindow(QWidget):
         self._hop_timer = QTimer(self)
         self._hop_timer.setSingleShot(True)
         self._hop_timer.timeout.connect(self._end_hop)
+
+        self._autonomous_timer = QTimer(self)
+        self._autonomous_timer.timeout.connect(self._tick_autonomous)
+        self._autonomous_timer.start(POLL_INTERVAL_MS)
 
         self._configure_window()
         self._resize_to_sprite()
@@ -623,6 +636,12 @@ class NeonPetWindow(QWidget):
             mode = str(payload.get("mode", "off")).strip().lower()
             if mode in ROAM_MODES:
                 self._set_roam_mode(mode)
+            return
+
+        if cmd == "autonomous":
+            mode = str(payload.get("mode", "quiet")).strip().lower()
+            if mode in AUTONOMOUS_MODES:
+                self._set_autonomous_mode(mode)
             return
 
         if cmd == "pose":
@@ -930,6 +949,7 @@ class NeonPetWindow(QWidget):
     def handle_pet_click(self) -> None:
         """React to a left-click headpat, stop a looping routine, or wake from sleepy."""
         self._last_activity_ms = int(time.time() * 1000)
+        self._autonomous_state.record_user_interaction("headpat", time.monotonic())
         self._trigger_hop()
 
         if self._subroutine_loop:
@@ -1163,6 +1183,8 @@ class NeonPetWindow(QWidget):
         if self._chat_worker is not None and self._chat_worker.isRunning():
             return
 
+        self._autonomous_state.record_user_interaction("mini_chat", time.monotonic())
+
         screenshot_path: Path | None = None
         if include_screenshot:
             try:
@@ -1242,6 +1264,17 @@ class NeonPetWindow(QWidget):
             action.triggered.connect(lambda _checked=False, m=mode: self._set_roam_mode(m))
             roam_menu.addAction(action)
 
+        auto_menu = menu.addMenu("Autonomous")
+        for label, mode in (
+            ("Off", "off"),
+            ("Quiet (titles & time)", "quiet"),
+            ("Vision (+ screenshot)", "vision"),
+        ):
+            action = QAction(label, auto_menu, checkable=True)
+            action.setChecked(self._autonomous_state.mode == mode)
+            action.triggered.connect(lambda _checked=False, m=mode: self._set_autonomous_mode(m))
+            auto_menu.addAction(action)
+
         sub_menu = menu.addMenu("Subroutines")
         if self._subroutine_steps:
             stop_action = QAction("Stop Routine", sub_menu)
@@ -1302,6 +1335,85 @@ class NeonPetWindow(QWidget):
         self._save_position()
         self._update_window_mask()
         self.update()
+
+    def _set_autonomous_mode(self, mode: str) -> None:
+        self._autonomous_state.set_mode(mode)
+        if mode == "off":
+            self._autonomous_timer.stop()
+            return
+        if not self._autonomous_timer.isActive():
+            self._autonomous_timer.start(POLL_INTERVAL_MS)
+
+    def _tick_autonomous(self) -> None:
+        if os.environ.get("QT_QPA_PLATFORM") == "offscreen":
+            return
+
+        if self._autonomous_worker is not None and self._autonomous_worker.isRunning():
+            return
+
+        if self._chat_worker is not None and self._chat_worker.isRunning():
+            return
+
+        is_busy = bool(
+            self._bubble_text
+            or self._subroutine_steps
+            or self._walk_target is not None
+            or self._pose in ("working", "thinking", "sitting_working", "sitting_thinking")
+        )
+        windows, active_id = list_current_workspace_windows()
+        active_win = next((win for win in windows if win.window_id == active_id), None)
+        now = time.monotonic()
+        if active_win is not None:
+            self._autonomous_state.observe_window(active_win.title, now)
+
+        fullscreen = is_window_fullscreen(active_id)
+        if not self._autonomous_state.should_trigger(
+            now,
+            is_fullscreen=fullscreen,
+            is_agent_busy=is_busy,
+        ):
+            return
+
+        screenshot_path: Path | None = None
+        if self._autonomous_state.mode == "vision":
+            try:
+                screenshot_path = capture_screen_screenshot()
+            except RuntimeError:
+                screenshot_path = None
+
+        context = self._autonomous_state.build_context(now, datetime.now())
+        available_poses = sorted(
+            pose for pose in self._sprites if not pose.startswith(("dance_", "rave_"))
+        )
+        worker = AutonomousTriageWorker(
+            context,
+            available_poses,
+            screenshot_path=screenshot_path,
+            parent=self,
+        )
+        worker.decided.connect(self._on_autonomous_decided)
+        worker.finished.connect(self._on_autonomous_finished)
+        self._autonomous_worker = worker
+        worker.start()
+
+    def _on_autonomous_decided(self, decision: TriageDecision) -> None:
+        self._autonomous_state.mark_triaged(time.monotonic(), decision)
+        if decision.action == "SKIP":
+            return
+
+        if decision.action == "POSE" and decision.pose:
+            self.set_pose(decision.pose, duration_ms=0)
+            return
+
+        if decision.action == "SAY" and decision.text:
+            pose = decision.pose or "talking"
+            duration_ms = max(6000, min(18000, 3500 + len(decision.text) * 65))
+            self.handle_command(
+                {"cmd": "say", "text": decision.text, "pose": pose, "duration_ms": duration_ms}
+            )
+
+    def _on_autonomous_finished(self) -> None:
+        self._autonomous_worker = None
 
 
 class CommandSocketServer:

@@ -1,0 +1,107 @@
+"""Tests for the two-layer autonomous loop (debounce, backoff, triage parsing, and pet integration)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from datetime import datetime
+
+import pytest
+from PIL import Image
+from PyQt6.QtWidgets import QApplication
+
+from neon_pet.pet import VALID_POSES
+from neon_pet.pet import NeonPetWindow
+from neon_pet.paths import ENV_DATA_DIR
+from neon_pet.autonomous import TriageDecision
+from neon_pet.autonomous import AutonomousState
+from neon_pet.autonomous import parse_triage_decision
+
+
+def _make_sprite_dir(tmp_path: Path) -> Path:
+    sprites_dir = tmp_path / "sprites"
+    sprites_dir.mkdir(parents=True, exist_ok=True)
+    for pose in VALID_POSES:
+        img = Image.new("RGBA", (80, 120), (80, 40, 120, 255))
+        img.save(sprites_dir / f"{pose}.png")
+    return sprites_dir
+
+
+def test_autonomous_state_debounce_and_fullscreen_gate() -> None:
+    state = AutonomousState(mode="quiet", debounce_seconds=20.0, cooldowns=(60, 120, 240))
+    state.observe_window("Mozilla Firefox", now=100.0)
+
+    assert not state.should_trigger(110.0, is_fullscreen=False, is_agent_busy=False)
+    assert not state.should_trigger(125.0, is_fullscreen=True, is_agent_busy=False)
+    assert not state.should_trigger(125.0, is_fullscreen=False, is_agent_busy=True)
+    assert state.should_trigger(125.0, is_fullscreen=False, is_agent_busy=False)
+
+
+def test_autonomous_state_backoff_and_interaction_reset() -> None:
+    state = AutonomousState(mode="quiet", debounce_seconds=10.0, cooldowns=(60, 180, 600))
+    state.observe_window("Terminal", now=0.0)
+    assert state.should_trigger(15.0, is_fullscreen=False, is_agent_busy=False)
+
+    state.mark_triaged(15.0, TriageDecision(action="SAY", pose="talking", text="Hi!"))
+    assert state.ignored_count == 1
+    assert state.current_cooldown_seconds() == 180
+
+    state.observe_window("Firefox", now=50.0)
+    assert not state.should_trigger(100.0, is_fullscreen=False, is_agent_busy=False)
+    assert state.should_trigger(200.0, is_fullscreen=False, is_agent_busy=False)
+
+    state.record_user_interaction("headpat", now=205.0)
+    assert state.ignored_count == 0
+    assert state.current_cooldown_seconds() == 60
+
+
+def test_autonomous_state_off_mode_never_triggers() -> None:
+    state = AutonomousState(mode="off", debounce_seconds=1.0)
+    state.observe_window("IRC", now=0.0)
+    assert not state.should_trigger(100.0, is_fullscreen=False, is_agent_busy=False)
+
+
+def test_parse_triage_decision_variants() -> None:
+    assert parse_triage_decision('{"action": "SKIP"}') == TriageDecision(action="SKIP")
+    assert parse_triage_decision('```json\n{"action": "POSE", "pose": "sleepy"}\n```') == TriageDecision(
+        action="POSE",
+        pose="sleepy",
+    )
+    assert parse_triage_decision(
+        '{"action": "SAY", "pose": "talking", "text": "Pozdě v noci!"}'
+    ) == TriageDecision(action="SAY", pose="talking", text="Pozdě v noci!")
+    assert parse_triage_decision('{"action": "SAY", "text": ""}') == TriageDecision(action="SKIP")
+    assert parse_triage_decision("not json at all") == TriageDecision(action="SKIP")
+
+
+def test_autonomous_context_includes_window_history() -> None:
+    state = AutonomousState(mode="quiet")
+    state.observe_window("IRC", now=10.0)
+    state.observe_window("GitHub", now=50.0)
+    ctx = state.build_context(80.0, datetime(2026, 12, 22, 1, 45))
+
+    assert ctx["local_time"] == "01:45"
+    assert ctx["active_window"] == "GitHub"
+    assert ctx["previous_windows"] == ["IRC"]
+    assert ctx["seconds_on_active_window"] == 30
+
+
+def test_pet_window_handles_autonomous_decisions(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    monkeypatch.setenv(ENV_DATA_DIR, str(tmp_path))
+    app = QApplication.instance() or QApplication([])
+    pet = NeonPetWindow(sprites_dir=_make_sprite_dir(tmp_path), scale=1.0)
+
+    pet.handle_command({"cmd": "autonomous", "mode": "vision"})
+    assert pet._autonomous_state.mode == "vision"
+
+    pet._on_autonomous_decided(TriageDecision(action="POSE", pose="sleepy"))
+    assert pet.pose == "sleepy"
+
+    pet._on_autonomous_decided(TriageDecision(action="SAY", pose="talking", text="Ahoj z plochy!"))
+    assert pet.bubble_text == "Ahoj z plochy!"
+    assert pet.pose == "talking"
+    pet.close()
+    app.processEvents()
