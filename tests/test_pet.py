@@ -250,7 +250,7 @@ def test_claude_profile_uses_isolated_paths_right_perch_and_autonomous_off(
     monkeypatch.setenv(ENV_DATA_DIR, str(tmp_path))
     pet = NeonPetWindow(sprites_dir=make_sprite_dir(tmp_path), scale=1.0, profile="claude")
     assert pet.windowTitle() == "Claude Pet"
-    assert pet._perch_side == "right"
+    assert pet._perch_side == "left"
     assert pet._autonomous_state.mode == "off"
     assert not pet._autonomous_timer.isActive()
     pet.close()

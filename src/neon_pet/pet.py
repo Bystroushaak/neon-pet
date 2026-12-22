@@ -469,7 +469,7 @@ class NeonPetWindow(QWidget):
         super().__init__()
         self._profile = profile.strip().lower() or "neon"
         self._display_name = self._profile.capitalize()
-        self._perch_side = "right" if self._profile == "claude" else "left"
+        self._perch_side = "right" if self._profile == "neon" else "left"
         self._sprites = load_sprites(sprites_dir)
         self._scale = scale
         self._pose = "idle"
