@@ -246,6 +246,56 @@ def apply_sticky_all_workspaces(window_id: int, enabled: bool) -> None:
         )
 
 
+def strip_take_focus_protocol(window_id: int) -> None:
+    """
+    Remove `WM_TAKE_FOCUS` from X11 `WM_PROTOCOLS` so the WM treats the window as ICCCM No Input.
+
+    Qt6 XCB attaches `WM_TAKE_FOCUS` even with `WindowDoesNotAcceptFocus`, which causes
+    Muffin/Mutter to treat sticky utility windows as focusable on workspace switches.
+    """
+    if os.environ.get("QT_QPA_PLATFORM") == "offscreen":
+        return
+
+    if not shutil.which("xprop"):
+        return
+
+    wid_hex = hex(window_id)
+    probe = subprocess.run(
+        ["xprop", "-id", wid_hex, "WM_PROTOCOLS"],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    if probe.returncode != 0 or "WM_TAKE_FOCUS" not in probe.stdout:
+        return
+
+    _, _, rhs = probe.stdout.partition("protocols")
+    protocols = [
+        atom.strip()
+        for atom in rhs.split(",")
+        if atom.strip() and atom.strip() != "WM_TAKE_FOCUS"
+    ]
+    if not protocols:
+        return
+
+    subprocess.run(
+        [
+            "xprop",
+            "-id",
+            wid_hex,
+            "-f",
+            "WM_PROTOCOLS",
+            "32a",
+            "-set",
+            "WM_PROTOCOLS",
+            ",".join(protocols),
+        ],
+        check=False,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+
+
 def make_bubble_font() -> QFont:
     """Return the speech bubble font with Noto Color Emoji fallback."""
     font = QFont()
@@ -270,6 +320,7 @@ class SpeechBubbleWindow(QWidget):
             Qt.WindowType.FramelessWindowHint
             | Qt.WindowType.Tool
             | Qt.WindowType.WindowStaysOnTopHint
+            | Qt.WindowType.WindowDoesNotAcceptFocus
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
@@ -326,9 +377,14 @@ class SpeechBubbleWindow(QWidget):
         self.update()
 
     def showEvent(self, event) -> None:
-        """Pin the bubble across all workspaces once mapped."""
+        """Pin the bubble across all workspaces and drop WM_TAKE_FOCUS once mapped."""
         super().showEvent(event)
-        QTimer.singleShot(50, lambda: apply_sticky_all_workspaces(int(self.winId()), self._all_workspaces))
+        QTimer.singleShot(50, self._sync_x11_hints)
+
+    def _sync_x11_hints(self) -> None:
+        wid = int(self.winId())
+        apply_sticky_all_workspaces(wid, self._all_workspaces)
+        strip_take_focus_protocol(wid)
 
     def mousePressEvent(self, event) -> None:
         """Dismiss the bubble on left click."""
@@ -467,6 +523,7 @@ class NeonPetWindow(QWidget):
             Qt.WindowType.FramelessWindowHint
             | Qt.WindowType.Tool
             | Qt.WindowType.WindowStaysOnTopHint
+            | Qt.WindowType.WindowDoesNotAcceptFocus
         )
         if not self._always_on_top:
             flags &= ~Qt.WindowType.WindowStaysOnTopHint
@@ -474,6 +531,7 @@ class NeonPetWindow(QWidget):
         self.setWindowFlags(flags)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
         self.setWindowTitle("Neon Pet")
 
     def _max_sprite_size(self) -> tuple[int, int]:
@@ -563,8 +621,12 @@ class NeonPetWindow(QWidget):
             pose = str(payload.get("pose", "idle"))
             duration_ms = int(payload.get("duration_ms", 0))
             is_hook = payload.get("source") == "hook"
+            is_custom_pose = self._pose not in VALID_POSES
             if (is_hook or pose == "idle") and (
-                self._bubble_text or self._subroutine_steps or self._walk_target is not None
+                self._bubble_text
+                or self._subroutine_steps
+                or self._walk_target is not None
+                or (is_hook and pose == "idle" and is_custom_pose)
             ):
                 return
             self._stop_subroutine(restore_home=True)
@@ -967,7 +1029,9 @@ class NeonPetWindow(QWidget):
         QTimer.singleShot(80, self._sync_sticky_state)
 
     def _sync_sticky_state(self) -> None:
-        apply_sticky_all_workspaces(int(self.winId()), self._all_workspaces)
+        wid = int(self.winId())
+        apply_sticky_all_workspaces(wid, self._all_workspaces)
+        strip_take_focus_protocol(wid)
         self._bubble_window.set_all_workspaces(self._all_workspaces)
 
     def paintEvent(self, _event) -> None:

@@ -8,11 +8,13 @@ from pathlib import Path
 
 import pytest
 from PIL import Image
+from PyQt6.QtCore import Qt
 from PyQt6.QtCore import QPoint
 from PyQt6.QtWidgets import QApplication
 
 from neon_pet.pet import VALID_POSES
 from neon_pet.pet import NeonPetWindow
+from neon_pet.pet import strip_take_focus_protocol
 from neon_pet.paths import ENV_DATA_DIR
 
 
@@ -149,3 +151,79 @@ def test_load_custom_sprite_live_and_persists(
     saved = tmp_path / "sprites" / "custom" / "coffee.png"
     assert saved.is_file()
     pet.close()
+
+
+def test_pet_and_bubble_do_not_accept_focus(
+    qt_app: QApplication,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(ENV_DATA_DIR, str(tmp_path))
+    pet = NeonPetWindow(sprites_dir=make_sprite_dir(tmp_path), scale=1.0)
+
+    assert bool(pet.windowFlags() & Qt.WindowType.WindowDoesNotAcceptFocus)
+    assert pet.testAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+    assert bool(pet._bubble_window.windowFlags() & Qt.WindowType.WindowDoesNotAcceptFocus)
+    assert pet._bubble_window.testAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+    pet.close()
+
+
+def test_stop_hook_preserves_custom_sprite_pose(
+    qt_app: QApplication,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(ENV_DATA_DIR, str(tmp_path))
+    raw_img = tmp_path / "raw_sad.png"
+    img = Image.new("RGBA", (120, 120), (255, 255, 255, 255))
+    for x in range(30, 90):
+        for y in range(20, 100):
+            img.putpixel((x, y), (90, 40, 160, 255))
+    img.save(raw_img)
+
+    pet = NeonPetWindow(sprites_dir=make_sprite_dir(tmp_path), scale=1.0)
+    pet.handle_command(
+        {
+            "cmd": "load_sprite",
+            "name": "sad",
+            "source_path": str(raw_img),
+            "duration_ms": 0,
+        }
+    )
+    assert pet.pose == "sad"
+
+    pet.handle_command({"cmd": "pose", "pose": "idle", "duration_ms": 0, "source": "hook"})
+    assert pet.pose == "sad"
+
+    pet.handle_command({"cmd": "pose", "pose": "idle", "duration_ms": 0})
+    assert pet.pose == "idle"
+    pet.close()
+
+
+def test_strip_take_focus_protocol_removes_wm_take_focus(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[list[str]] = []
+
+    class FakeResult:
+        def __init__(self, returncode: int, stdout: str = "") -> None:
+            self.returncode = returncode
+            self.stdout = stdout
+
+    def fake_run(cmd: list[str], **_kwargs: object) -> FakeResult:
+        calls.append(cmd)
+        if "-set" not in cmd:
+            return FakeResult(
+                0,
+                "WM_PROTOCOLS(ATOM): protocols  WM_DELETE_WINDOW, WM_TAKE_FOCUS, _NET_WM_PING\n",
+            )
+        return FakeResult(0)
+
+    monkeypatch.setenv("QT_QPA_PLATFORM", "xcb")
+    monkeypatch.setattr("neon_pet.pet.shutil.which", lambda _name: "/usr/bin/xprop")
+    monkeypatch.setattr("neon_pet.pet.subprocess.run", fake_run)
+
+    strip_take_focus_protocol(0x4200008)
+
+    assert len(calls) == 2
+    assert calls[1][-1] == "WM_DELETE_WINDOW,_NET_WM_PING"

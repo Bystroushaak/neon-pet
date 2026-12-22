@@ -198,15 +198,89 @@ def remove_white_background(image: Image.Image) -> Image.Image:
                 queue.append((ny, nx))
 
     arr[visited, 3] = 0
+    _remove_enclosed_white_pockets(arr)
 
-    padded = np.pad(visited, 1, mode="constant", constant_values=True)
+    bg_mask = arr[:, :, 3] == 0
+    padded = np.pad(bg_mask, 1, mode="constant", constant_values=True)
     touches_bg = (
         padded[:-2, 1:-1] | padded[2:, 1:-1] | padded[1:-1, :-2] | padded[1:-1, 2:]
-    ) & (~visited)
+    ) & (~bg_mask)
     soft_edge = touches_bg & (luminance >= 170) & (chroma <= 35)
     alpha_scale = np.clip((245 - luminance[soft_edge]) * 3, 0, 255).astype(np.uint8)
     arr[soft_edge, 3] = alpha_scale
     return Image.fromarray(arr, mode="RGBA")
+
+
+def _remove_enclosed_white_pockets(arr: np.ndarray, min_pixels: int = 6) -> None:
+    """
+    Clear interior neutral-white background pockets enclosed by lineart.
+
+    Protects sclera and cyan props (such as the glowing laptop) by skipping pockets
+    whose immediate border touches cyan/turquoise or pink mouth pixels.
+    """
+    h, w, _ = arr.shape
+    rgb = arr[:, :, :3].astype(np.int16)
+    alpha = arr[:, :, 3]
+    luminance = (rgb[:, :, 0] + rgb[:, :, 1] + rgb[:, :, 2]) // 3
+    chroma = rgb.max(axis=2) - rgb.min(axis=2)
+    is_white = (alpha >= 200) & (luminance >= 238) & (chroma <= 18)
+
+    is_cyan_detail = (
+        (alpha >= 200) & ((rgb[:, :, 2] - rgb[:, :, 0]) >= 22) & ((rgb[:, :, 1] - rgb[:, :, 0]) >= 18)
+    )
+    is_pink_mouth = (
+        (alpha >= 200) & ((rgb[:, :, 0] - rgb[:, :, 1]) >= 22) & ((rgb[:, :, 0] - rgb[:, :, 2]) >= 10)
+    )
+
+    seen = np.zeros((h, w), dtype=bool)
+    ys, xs = np.nonzero(is_white)
+    for start_y, start_x in zip(ys.tolist(), xs.tolist()):
+        if seen[start_y, start_x]:
+            continue
+
+        component: list[tuple[int, int]] = []
+        queue: deque[tuple[int, int]] = deque([(start_y, start_x)])
+        seen[start_y, start_x] = True
+        while queue:
+            cy, cx = queue.popleft()
+            component.append((cy, cx))
+            for ny, nx in ((cy - 1, cx), (cy + 1, cx), (cy, cx - 1), (cy, cx + 1)):
+                if 0 <= ny < h and 0 <= nx < w and not seen[ny, nx] and is_white[ny, nx]:
+                    seen[ny, nx] = True
+                    queue.append((ny, nx))
+
+        if len(component) < min_pixels:
+            continue
+
+        avg_y = sum(cy for cy, _ in component) / len(component)
+        avg_x = sum(cx for _, cx in component) / len(component)
+        in_face_band = (h * 0.26 <= avg_y < h * 0.46) and (w * 0.28 <= avg_x <= w * 0.72)
+        touches_protected = False
+        if in_face_band:
+            for cy, cx in component:
+                y0 = max(0, cy - 3)
+                y1 = min(h, cy + 4)
+                x0 = max(0, cx - 3)
+                x1 = min(w, cx + 4)
+                if is_cyan_detail[y0:y1, x0:x1].any() or is_pink_mouth[y0:y1, x0:x1].any():
+                    touches_protected = True
+                    break
+        else:
+            border_total = 0
+            border_cyan = 0
+            comp_set = set(component)
+            for cy, cx in component:
+                for ny, nx in ((cy - 1, cx), (cy + 1, cx), (cy, cx - 1), (cy, cx + 1)):
+                    if 0 <= ny < h and 0 <= nx < w and (ny, nx) not in comp_set:
+                        border_total += 1
+                        if is_cyan_detail[ny, nx]:
+                            border_cyan += 1
+            if border_total > 0 and border_cyan / border_total > 0.35:
+                touches_protected = True
+
+        if not touches_protected:
+            for cy, cx in component:
+                arr[cy, cx, 3] = 0
 
 
 def trim_to_content(image: Image.Image) -> Image.Image:
