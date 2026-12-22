@@ -82,6 +82,18 @@ Run the test suite (headless):
 QT_QPA_PLATFORM=offscreen pytest
 ```
 
+## Agent skill
+
+A ready-to-use skill for CLI AI agents (Antigravity, Claude Code, etc.) lives in [`skills/neon-pet/SKILL.md`](skills/neon-pet/SKILL.md). It teaches the agent to launch `neon-pet` and `pet-wait-inbox` at session start, control bubbles and poses via MCP, generate and load new situational sprites on the fly, and handle mini-chat messages.
+
+To enable it, symlink it into your agent's skills directory:
+
+```sh
+ln -s /path/to/neon-pet/skills/neon-pet ~/.gemini/config/skills/neon-pet
+# or for Claude Code:
+ln -s /path/to/neon-pet/skills/neon-pet ~/.claude/skills/neon-pet
+```
+
 ## Custom characters
 
 All bundled sprites live under `assets/sprites/neon/` (base, seated, dance, and rave poses) and dynamically generated situational sprites are stored in `~/.local/share/neon-pet/sprites/custom/`. Point `--sprites <dir>` at any directory of transparent RGBA PNGs (`idle.png`, `talking.png`, etc.) to swap the character.
