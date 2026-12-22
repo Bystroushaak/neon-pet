@@ -178,3 +178,23 @@ def test_triple_click_cancels_double_click_chat_and_triggers_autonomous(
     assert triggered == [True, True]
     pet.close()
     app.processEvents()
+
+
+def test_astra_local_reactions_and_vision_identity():
+    from neon_pet.autonomous import astra_reaction, build_triage_prompt
+
+    state = AutonomousState()
+    state.observe_window("Codex", 10)
+    when = datetime(2026, 12, 22, 14)
+    assert astra_reaction(state.build_context(40, when)).pose == "thinking"
+    assert astra_reaction(state.build_context(500, when)).pose == "hanging"
+    assert astra_reaction(state.build_context(40, when.replace(hour=1))).pose == "sleepy"
+    state.record_user_interaction("headpat", 45)
+    context = state.build_context(50, when)
+    reaction = astra_reaction(context)
+    assert reaction.action == "SAY" and reaction.pose == "headpat"
+    state.mark_triaged(50, reaction)
+    state.record_user_interaction("headpat", 60)
+    assert astra_reaction(state.build_context(70, when)).action == "POSE"
+    assert "You are Astra" in build_triage_prompt(context, [], profile="astra")
+    assert "You are Neon" in build_triage_prompt(context, [])

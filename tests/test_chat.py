@@ -161,3 +161,69 @@ def test_chat_popup_emits_submitted(qt_app: QApplication) -> None:
     assert popup._input.text() == ""
     assert popup._screen_btn.isChecked()
     popup.close()
+
+
+def test_astra_chat_routes_only_to_codex(tmp_path, monkeypatch):
+    from neon_pet import chat
+    from uuid import uuid4
+    from subprocess import CompletedProcess
+    import hashlib
+
+    monkeypatch.setenv(ENV_DATA_DIR, str(tmp_path))
+    monkeypatch.setattr(chat, "summarize_screenshot", lambda *_: pytest.fail("agy summary"))
+    monkeypatch.setattr(chat, "try_deliver_to_inbox", lambda *a, **k: pytest.fail("wrong inbox"))
+    calls = []
+
+    def queue(args, **kwargs):
+        calls.append(args)
+        return CompletedProcess(args, 0 if len(calls) == 1 else 1)
+
+    monkeypatch.setattr(chat.subprocess, "run", queue)
+    thread = str(uuid4())
+    shot = tmp_path / "shot.png"
+    worker = chat.AgyChatWorker("ahoj '🐾'", shot, profile="astra")
+    errors, sent = [], []
+    worker.failed.connect(errors.append)
+    worker.delivered_to_inbox.connect(lambda: sent.append(True))
+    worker.run()
+    assert errors and not calls
+    (tmp_path / "codex.owner").write_text(thread)
+    worker.run()
+    assert sent == [True]
+    assert calls[0][:5] == ["codex", "queue", "--thread", thread, "--message"]
+    data = json.loads(calls[0][-1].split("\n", 1)[1])
+    assert data["message"] == "ahoj '🐾'" and data["screenshot"] == str(shot)
+    worker.run()
+    assert len(errors) == 2 and len(sent) == 1
+    (tmp_path / ("plain-" + hashlib.sha256(thread.encode()).hexdigest())).touch()
+    worker.run()
+    assert len(calls) == 2 and len(errors) == 3
+
+
+def test_claude_chat_never_runs_agy(tmp_path, monkeypatch):
+    from neon_pet import chat
+
+    monkeypatch.setattr(chat, "summarize_screenshot", lambda *_: pytest.fail("agy summary"))
+    monkeypatch.setattr(chat.subprocess, "run", lambda *a, **k: pytest.fail("subprocess"))
+    listening = True
+    deliveries = []
+
+    def deliver(message, **kwargs):
+        deliveries.append((message, kwargs))
+        return listening
+
+    monkeypatch.setattr(chat, "try_deliver_to_inbox", deliver)
+    shot = tmp_path / "shot.png"
+    worker = chat.AgyChatWorker("vidis?", shot, profile="claude")
+    errors, sent = [], []
+    worker.failed.connect(errors.append)
+    worker.delivered_to_inbox.connect(lambda: sent.append(True))
+
+    worker.run()
+    assert sent == [True] and not errors
+    assert deliveries[0][0] == "vidis?"
+    assert deliveries[0][1]["screenshot_path"] == shot
+
+    listening = False
+    worker.run()
+    assert sent == [True] and len(errors) == 1

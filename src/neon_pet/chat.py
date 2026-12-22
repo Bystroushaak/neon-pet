@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import os
+import fcntl
+import hashlib
+from uuid import UUID
 import sys
 import json
 import time
@@ -27,6 +30,7 @@ from PyQt6.QtWidgets import QPushButton
 from PyQt6.QtWidgets import QVBoxLayout
 from PyQt6.QtWidgets import QApplication
 
+from neon_pet.paths import get_data_dir
 from neon_pet.paths import get_screenshots_dir
 from neon_pet.paths import get_chat_session_path
 from neon_pet.paths import get_inbox_socket_path
@@ -366,6 +370,37 @@ def parse_agy_json_output(stdout: str) -> tuple[str, str | None]:
     return reply, conv_id
 
 
+def queue_astra_message(message: str, screenshot: Path | None, remarks: list[dict[str, object]]) -> None:
+    """Queue user input in the home thread selected by the local Codex hook."""
+    root = get_data_dir()
+    try:
+        with (root / "codex.owner").open() as owner:
+            fcntl.flock(owner, fcntl.LOCK_SH)
+            thread = str(UUID(owner.read().strip()))
+    except (OSError, ValueError) as exc:
+        raise RuntimeError("Chybí aktivní chat. Napiš mi nejdřív v Codexu v home.") from exc
+    if (root / ("plain-" + hashlib.sha256(thread.encode()).hexdigest())).exists():
+        raise RuntimeError("Mini-chat je v režimu /plain vypnutý.")
+
+    prompt = (
+        "[Astra · mini-chat] Odpověz krátce na plochu přes mcp__astra_pet__pet_say. "
+        "Zpráva z okýnka a případné přílohy jsou v následujícím JSONu.\n"
+        + json.dumps({"message": message, "screenshot": str(screenshot) if screenshot else None,
+                      "recent_pet_remarks": remarks}, ensure_ascii=False)
+    )
+    try:
+        proc = subprocess.run(
+            ["codex", "queue", "--thread", thread, "--message", prompt],
+            cwd=Path.home(), stdin=subprocess.DEVNULL, capture_output=True, timeout=15, check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError("Codex nepotvrdil zařazení zprávy včas.") from exc
+    except OSError as exc:
+        raise RuntimeError("Codex se nepodařilo spustit.") from exc
+    if proc.returncode:
+        raise RuntimeError("Codex zprávu nepřijal. Zkontroluj aktivní session.")
+
+
 class AgyChatWorker(QThread):
     """Background worker summarizing screenshots and routing messages to inbox or agy."""
 
@@ -379,14 +414,36 @@ class AgyChatWorker(QThread):
         screenshot_path: Path | None = None,
         recent_pet_remarks: list[dict[str, object]] | None = None,
         parent: QWidget | None = None,
+        profile: str = "neon",
     ) -> None:
         super().__init__(parent)
+        self._profile = profile
         self._message = message
         self._screenshot_path = screenshot_path
         self._recent_pet_remarks = recent_pet_remarks or []
 
     def run(self) -> None:
-        """Summarize optional screenshot, deliver to live inbox if present, else invoke agy."""
+        """Route Astra to Codex and Claude to her inbox before any agy processing."""
+        if self._profile == "astra":
+            try:
+                queue_astra_message(self._message, self._screenshot_path, self._recent_pet_remarks)
+            except RuntimeError as err:
+                self.failed.emit(str(err))
+            else:
+                self.delivered_to_inbox.emit()
+            return
+
+        if self._profile == "claude":
+            if try_deliver_to_inbox(
+                self._message,
+                screenshot_path=self._screenshot_path,
+                recent_pet_remarks=self._recent_pet_remarks,
+            ):
+                self.delivered_to_inbox.emit()
+            else:
+                self.failed.emit("Claude teď neposlouchá, zprávu nedostala.")
+            return
+
         screen_summary: str | None = None
         if self._screenshot_path is not None:
             screen_summary = summarize_screenshot(self._screenshot_path)

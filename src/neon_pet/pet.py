@@ -57,6 +57,7 @@ from neon_pet.music import bpm_to_rave_step_ms
 from neon_pet.windows import find_target_window
 from neon_pet.autonomous import AUTONOMOUS_MODES
 from neon_pet.autonomous import POLL_INTERVAL_MS
+from neon_pet.autonomous import astra_reaction
 from neon_pet.autonomous import AutonomousState
 from neon_pet.autonomous import TriageDecision
 from neon_pet.autonomous import is_window_fullscreen
@@ -110,6 +111,7 @@ VALID_POSES = (
     "rave_22",
     "rave_23",
     "rave_24",
+    "hanging",
 )
 BUBBLE_MAX_WIDTH = 270
 BUBBLE_PADDING_X = 14
@@ -509,7 +511,7 @@ class NeonPetWindow(QWidget):
         self._chat_popup = PetChatPopup(display_name=self._display_name)
         self._chat_popup.submitted.connect(self._on_chat_submitted)
         self._chat_worker: AgyChatWorker | None = None
-        default_auto_mode = "quiet" if self._profile == "neon" else "off"
+        default_auto_mode = "quiet" if self._profile in ("neon", "astra") else "off"
         self._autonomous_state = AutonomousState(mode=default_auto_mode)
         self._autonomous_worker: AutonomousTriageWorker | None = None
         self._dance_to_music = True
@@ -681,6 +683,8 @@ class NeonPetWindow(QWidget):
             pose = str(payload.get("pose", "idle"))
             duration_ms = int(payload.get("duration_ms", 0))
             is_hook = payload.get("source") == "hook"
+            if is_hook and self._profile == "astra" and self._pose in ("headpat", "sitting_headpat"):
+                return
             is_custom_pose = self._pose not in VALID_POSES
             if (is_hook or pose == "idle") and (
                 self._bubble_text
@@ -821,7 +825,11 @@ class NeonPetWindow(QWidget):
         screen_h = screen.geometry().height() if screen is not None else 1200
         sprite_h = int(round(self._sprites["idle"].height() * self._scale))
         slot_spacing = 128
-        seat_overlap = int(round(sprite_h * 0.06)) if "sitting" in self._sprites else 0
+        seat_overlap = (
+            (int(round(sprite_h * 0.06)) if self._profile == "neon" else -2)
+            if "sitting" in self._sprites
+            else 0
+        )
         win_x, win_y, mode = compute_perch_position(
             target,
             pet_win_w=self.width(),
@@ -948,7 +956,11 @@ class NeonPetWindow(QWidget):
             screen_h = screen.geometry().height() if screen is not None else 1200
             sprite_h = int(round(self._sprites["idle"].height() * self._scale))
             slot_spacing = 128
-            seat_overlap = int(round(sprite_h * 0.06)) if "sitting" in self._sprites else 0
+            seat_overlap = (
+            (int(round(sprite_h * 0.06)) if self._profile == "neon" else -2)
+            if "sitting" in self._sprites
+            else 0
+        )
             win_x, win_y, mode = compute_perch_position(
                 chosen,
                 pet_win_w=self.width(),
@@ -1256,6 +1268,7 @@ class NeonPetWindow(QWidget):
             text,
             screenshot_path=screenshot_path,
             recent_pet_remarks=self._autonomous_state.recent_remarks(),
+            profile=self._profile,
             parent=self,
         )
         worker.delivered_to_inbox.connect(self._on_chat_delivered_to_inbox)
@@ -1299,7 +1312,8 @@ class NeonPetWindow(QWidget):
 
         reset_chat_action = QAction("New Chat Session", menu)
         reset_chat_action.triggered.connect(self._reset_chat_session)
-        menu.addAction(reset_chat_action)
+        if self._profile not in ("astra", "claude"):
+            menu.addAction(reset_chat_action)
         menu.addSeparator()
 
         top_action = QAction("Always on Top", menu, checkable=True)
@@ -1328,20 +1342,21 @@ class NeonPetWindow(QWidget):
             action.triggered.connect(lambda _checked=False, m=mode: self._set_roam_mode(m))
             roam_menu.addAction(action)
 
-        auto_menu = menu.addMenu("Autonomous")
-        for label, mode in (
-            ("Off", "off"),
-            ("Quiet (titles & time)", "quiet"),
-            ("Vision (+ screenshot)", "vision"),
-        ):
-            action = QAction(label, auto_menu, checkable=True)
-            action.setChecked(self._autonomous_state.mode == mode)
-            action.triggered.connect(lambda _checked=False, m=mode: self._set_autonomous_mode(m))
-            auto_menu.addAction(action)
-        auto_menu.addSeparator()
-        trigger_now_action = QAction("Trigger Now", auto_menu)
-        trigger_now_action.triggered.connect(lambda _checked=False: self.trigger_autonomous_now())
-        auto_menu.addAction(trigger_now_action)
+        if self._profile != "claude":
+            auto_menu = menu.addMenu("Autonomous")
+            for label, mode in (
+                ("Off", "off"),
+                ("Quiet (local)" if self._profile == "astra" else "Quiet (titles & time)", "quiet"),
+                ("Vision (+ screenshot)", "vision"),
+            ):
+                action = QAction(label, auto_menu, checkable=True)
+                action.setChecked(self._autonomous_state.mode == mode)
+                action.triggered.connect(lambda _checked=False, m=mode: self._set_autonomous_mode(m))
+                auto_menu.addAction(action)
+            auto_menu.addSeparator()
+            trigger_now_action = QAction("Trigger Now", auto_menu)
+            trigger_now_action.triggered.connect(lambda _checked=False: self.trigger_autonomous_now())
+            auto_menu.addAction(trigger_now_action)
 
         sub_menu = menu.addMenu("Subroutines")
         if self._subroutine_steps:
@@ -1406,6 +1421,8 @@ class NeonPetWindow(QWidget):
         self.update()
 
     def _set_autonomous_mode(self, mode: str) -> None:
+        if self._profile == "claude":
+            return
         self._autonomous_state.set_mode(mode)
         if mode == "off":
             self._autonomous_timer.stop()
@@ -1416,6 +1433,8 @@ class NeonPetWindow(QWidget):
     def trigger_autonomous_now(self) -> None:
         """Manually trigger Layer 2 autonomous triage with quick visual feedback."""
         self._trigger_hop()
+        if self._profile == "claude":
+            return
         if not self._subroutine_steps and not self._bubble_text:
             self.set_pose("thinking", duration_ms=10000)
         self._tick_autonomous(force=True)
@@ -1434,6 +1453,7 @@ class NeonPetWindow(QWidget):
             self._bubble_text
             or self._subroutine_steps
             or self._walk_target is not None
+            or (self._profile == "astra" and self._pose not in ("idle", "sitting", "sitting_2", "sleepy"))
             or self._pose in ("working", "thinking", "sitting_working", "sitting_thinking")
         )
         windows, active_id = list_current_workspace_windows()
@@ -1461,11 +1481,15 @@ class NeonPetWindow(QWidget):
         available_poses = sorted(
             pose for pose in self._sprites if not pose.startswith(("dance_", "rave_"))
         )
+        if self._profile == "astra" and self._autonomous_state.mode != "vision":
+            self._on_autonomous_decided(astra_reaction(context, force=force))
+            return
         worker = AutonomousTriageWorker(
             context,
             available_poses,
             screenshot_path=screenshot_path,
             parent=self,
+            profile=self._profile,
         )
         worker.decided.connect(self._on_autonomous_decided)
         worker.finished.connect(self._on_autonomous_finished)
@@ -1484,7 +1508,7 @@ class NeonPetWindow(QWidget):
             return
 
         if decision.action == "POSE" and decision.pose:
-            self.set_pose(decision.pose, duration_ms=0)
+            self.set_pose(decision.pose, duration_ms=8000 if self._profile == "astra" else 0)
             return
 
         if decision.action == "SUBROUTINE" and decision.subroutine in SUBROUTINE_NAMES:

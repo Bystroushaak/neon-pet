@@ -255,3 +255,43 @@ def test_claude_profile_uses_isolated_paths_right_perch_and_autonomous_off(
     assert pet._autonomous_state.mode == "off"
     assert not pet._autonomous_timer.isActive()
     pet.close()
+
+
+def test_astra_local_autonomy_and_hook_priority(qt_app, tmp_path, monkeypatch):
+    from neon_pet import pet as module
+
+    monkeypatch.setenv(ENV_DATA_DIR, str(tmp_path))
+    pet = NeonPetWindow(sprites_dir=make_sprite_dir(tmp_path), profile="astra")
+    assert pet._autonomous_state.mode == "quiet"
+    assert pet._autonomous_timer.isActive()
+    pet.handle_pet_click()
+    pet.handle_command({"cmd": "pose", "source": "hook", "pose": "working"})
+    assert pet.pose == "headpat"
+    pet.set_pose("idle")
+    monkeypatch.delenv("QT_QPA_PLATFORM", raising=False)
+    monkeypatch.setattr(module, "list_current_workspace_windows", lambda: ([], None))
+    monkeypatch.setattr(module, "is_window_fullscreen", lambda _: False)
+    monkeypatch.setattr(module, "AutonomousTriageWorker", lambda *a, **k: pytest.fail("external triage"))
+    pet._tick_autonomous(force=True)
+    assert pet.pose == "headpat"
+    pet._clear_bubble()
+    pet._tick_autonomous(force=True)
+    assert pet.pose == "hanging"
+    pet.close()
+
+
+def test_claude_profile_never_starts_autonomous_triage(
+    qt_app: QApplication,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("NEON_PET_DATA_DIR", str(tmp_path / "data"))
+    pet = NeonPetWindow(sprites_dir=make_sprite_dir(tmp_path), scale=1.0, profile="claude")
+    monkeypatch.setattr(pet, "_tick_autonomous", lambda force=False: pytest.fail("triage"))
+
+    pet.handle_command({"cmd": "autonomous", "mode": "vision"})
+    pet.trigger_autonomous_now()
+
+    assert pet._autonomous_state.mode == "off"
+    assert not pet._autonomous_timer.isActive()
+    pet.close()

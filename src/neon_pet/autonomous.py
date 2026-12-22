@@ -180,10 +180,28 @@ class AutonomousState:
             self._ignored_count += 1
 
 
+def astra_reaction(context: dict[str, object], *, force: bool = False) -> TriageDecision:
+    """Choose a brief local reaction without forwarding desktop data to a model."""
+    if "headpat" in context["recent_interactions"]:
+        if context["minutes_since_last_remark"] is None or context["minutes_since_last_remark"] >= 15:
+            return TriageDecision("SAY", pose="headpat", text="Ještě kousek za uchem…")
+        return TriageDecision("POSE", pose="headpat")
+    if force:
+        return TriageDecision("SAY", pose="hanging", text="Odsud to vypadá úplně jinak.")
+    if int(context["local_time"][:2]) < 6:
+        return TriageDecision("POSE", pose="sleepy")
+    if context["seconds_on_active_window"] >= 480:
+        return TriageDecision("POSE", pose="hanging")
+    if re.search(r"terminal|codex|pycharm|vscode|vim|konsole", context["active_window"], re.I):
+        return TriageDecision("POSE", pose="thinking")
+    return TriageDecision("SKIP")
+
+
 def build_triage_prompt(
     context: dict[str, object],
     available_poses: list[str],
     screenshot_path: Path | None = None,
+    profile: str = "neon",
 ) -> str:
     """Build the Layer 2 triage prompt supporting SKIP, POSE, SAY, and SUBROUTINE."""
     poses_str = ", ".join(available_poses)
@@ -196,8 +214,13 @@ def build_triage_prompt(
             "(code, tests passing/failing, music/video, Reddit, IRC, art, etc.)."
         )
 
+    identity = (
+        "You are Astra, a curious stone marten with a teal hoodie and a fondness for Ethernet "
+        "cables. Prefer quiet gestures and occasional dry Czech observations."
+        if profile == "astra" else "You are Neon, a lively X11 desktop pet (chibi cyberpunk cat-girl)"
+    )
     return (
-        "You are Neon, a lively X11 desktop pet (chibi cyberpunk cat-girl) hanging out on your "
+        f"{identity} You are hanging out on your "
         "user's desktop. Decide whether to stay quiet or react to what she is currently doing.\n\n"
         "Guidelines:\n"
         "- Return SKIP when nothing interesting changed (roughly half the time in quiet mode, "
@@ -312,12 +335,14 @@ class AutonomousTriageWorker(QThread):
         screenshot_path: Path | None = None,
         model: str = DEFAULT_TRIAGE_MODEL,
         parent=None,
+        profile: str = "neon",
     ) -> None:
         super().__init__(parent)
         self._context = context
         self._available_poses = available_poses
         self._screenshot_path = screenshot_path
         self._model = model
+        self._profile = profile
 
     def run(self) -> None:
         """Run the cheap triage query and remove any temporary vision screenshot afterward."""
@@ -326,6 +351,7 @@ class AutonomousTriageWorker(QThread):
                 self._context,
                 self._available_poses,
                 screenshot_path=self._screenshot_path,
+                profile=self._profile,
             )
             decision = run_triage_query(prompt, model=self._model)
             self.decided.emit(decision)
