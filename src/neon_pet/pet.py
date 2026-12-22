@@ -152,7 +152,7 @@ def main() -> None:
 
     profile = set_profile_name(args.profile)
     sprites_dir = args.sprites if args.sprites is not None else get_default_sprites_dir(profile)
-    default_scale = 0.66 if profile == "claude" else 0.75
+    default_scale = 0.75 if profile == "neon" else 0.66
     scale = args.scale if args.scale is not None else default_scale
 
     get_data_dir().mkdir(parents=True, exist_ok=True)
