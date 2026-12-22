@@ -817,8 +817,8 @@ class NeonPetWindow(QWidget):
         screen = QApplication.primaryScreen()
         screen_w = screen.geometry().width() if screen is not None else 1920
         screen_h = screen.geometry().height() if screen is not None else 1200
-        sprite_h = int(round(self._sprites["idle"].height * self._scale))
-        slot_spacing = int(round(self._sprites["idle"].width * self._scale)) + 12
+        sprite_h = int(round(self._sprites["idle"].height() * self._scale))
+        slot_spacing = int(round(self._sprites["idle"].width() * self._scale)) + 12
         seat_overlap = int(round(sprite_h * 0.06)) if "sitting" in self._sprites else 0
         win_x, win_y, mode = compute_perch_position(
             target,
