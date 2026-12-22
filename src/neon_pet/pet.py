@@ -145,19 +145,21 @@ def main() -> None:
     parser.add_argument(
         "--scale",
         type=float,
-        default=0.75,
+        default=None,
         help="Initial sprite scale multiplier.",
     )
     args = parser.parse_args()
 
     profile = set_profile_name(args.profile)
     sprites_dir = args.sprites if args.sprites is not None else get_default_sprites_dir(profile)
+    default_scale = 0.66 if profile == "claude" else 0.75
+    scale = args.scale if args.scale is not None else default_scale
 
     get_data_dir().mkdir(parents=True, exist_ok=True)
     app = QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(True)
 
-    pet = NeonPetWindow(sprites_dir=sprites_dir, scale=args.scale, profile=profile)
+    pet = NeonPetWindow(sprites_dir=sprites_dir, scale=scale, profile=profile)
     server = CommandSocketServer(get_socket_path(), pet.handle_command)
     pet.destroyed.connect(server.close)
 
@@ -818,7 +820,7 @@ class NeonPetWindow(QWidget):
         screen_w = screen.geometry().width() if screen is not None else 1920
         screen_h = screen.geometry().height() if screen is not None else 1200
         sprite_h = int(round(self._sprites["idle"].height() * self._scale))
-        slot_spacing = int(round(self._sprites["idle"].width() * self._scale)) + 12
+        slot_spacing = 128
         seat_overlap = int(round(sprite_h * 0.06)) if "sitting" in self._sprites else 0
         win_x, win_y, mode = compute_perch_position(
             target,
@@ -945,7 +947,7 @@ class NeonPetWindow(QWidget):
             screen_w = screen.geometry().width() if screen is not None else 1920
             screen_h = screen.geometry().height() if screen is not None else 1200
             sprite_h = int(round(self._sprites["idle"].height() * self._scale))
-            slot_spacing = int(round(self._sprites["idle"].width() * self._scale)) + 12
+            slot_spacing = 128
             seat_overlap = int(round(sprite_h * 0.06)) if "sitting" in self._sprites else 0
             win_x, win_y, mode = compute_perch_position(
                 chosen,
