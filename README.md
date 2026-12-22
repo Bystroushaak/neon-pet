@@ -36,9 +36,9 @@ Rather than being a static desktop toy, `neon-pet` is meant to be an active **de
 
 ## Features
 
+- **Sits on your windows:** Walks across the desktop, climbs onto the titlebar of your active window, and perches there while you work (switching to dedicated seated poses for talking, thinking, working, headpats, and even falling asleep). Tracks X11 windows via `wmctrl` and `xprop` (`Follow Active Window`, `Roam Windows`, or `Off`), and tucks into the corner of maximized windows.
 - **X11 desktop overlay (`PyQt6`):** Frameless, transparent, click-through alpha mask, always-on-top, sticky across all virtual desktops, with drag-and-drop and persisted position.
 - **True ICCCM *No Input* focus handling:** Sets `WindowDoesNotAcceptFocus` and strips `WM_TAKE_FOCUS` from `WM_PROTOCOLS`, so the pet stays visible on every workspace without stealing keyboard focus from your terminal or IRC client.
-- **Window perching & roaming:** Tracks X11 windows via `wmctrl` and `xprop` (`Follow Active Window`, `Roam Windows`, or `Off`). Perches on the top titlebar of smaller windows (like an 80×25 terminal) and tucks into the corner of maximized windows.
 - **Speech bubbles & bidirectional IPC:** Separate floating dark bubble with emoji fallback controlled over a local Unix socket (`pet.sock` / `pet-say`). Click interactions (`headpat`, `sleepy_tap`) are logged to `interactions.jsonl` and injected back into the agent via lifecycle hooks.
 - **MCP server (`neon-pet-mcp`):** Exposes `pet_say` (bubbles, poses, subroutines, window targeting) and `pet_sprite` (live slicing, saving, and displaying newly generated situational sprites).
 - **Mini-chat overlay:** Right-click or trigger a small chat popup right next to the pet, with optional ephemeral screen capture and async delivery to a live agent session (`chat_inbox.sock` + `pet-wait-inbox`).
