@@ -94,6 +94,8 @@ PYTHONPATH=src python3 -m neon_pet.pet --profile claude
 PYTHONPATH=src python3 -m neon_pet.pet --profile astra
 ```
 
+See the [Codex example for Astra](examples/codex/) to connect the mini-chat, react to tool calls and headpats, and optionally wake an idle thread when another pet speaks.
+
 Send a speech bubble, change pose, or trigger a subroutine:
 
 ```sh

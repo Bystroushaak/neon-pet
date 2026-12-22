@@ -1,0 +1,12 @@
+[Unit]
+Description=Wake the active Codex home chat on Astra pet bus messages
+
+[Service]
+Environment="PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin"
+ExecStart=/usr/bin/python3 -I %h/.codex/hooks/astra.py --listen
+Restart=on-failure
+RestartSec=10
+UMask=0077
+
+[Install]
+WantedBy=default.target
