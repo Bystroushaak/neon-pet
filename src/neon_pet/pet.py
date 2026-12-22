@@ -469,7 +469,8 @@ class NeonPetWindow(QWidget):
         super().__init__()
         self._profile = profile.strip().lower() or "neon"
         self._display_name = self._profile.capitalize()
-        self._perch_side = "right" if self._profile == "neon" else "left"
+        self._perch_side = "right"
+        self._perch_slot = {"neon": 0, "claude": 1, "astra": 2}.get(self._profile, 0)
         self._sprites = load_sprites(sprites_dir)
         self._scale = scale
         self._pose = "idle"
@@ -816,7 +817,8 @@ class NeonPetWindow(QWidget):
         screen = QApplication.primaryScreen()
         screen_w = screen.geometry().width() if screen is not None else 1920
         screen_h = screen.geometry().height() if screen is not None else 1200
-        sprite_h = int(round(self._sprites["idle"].height() * self._scale))
+        sprite_h = int(round(self._sprites["idle"].height * self._scale))
+        slot_spacing = int(round(self._sprites["idle"].width * self._scale)) + 12
         seat_overlap = int(round(sprite_h * 0.06)) if "sitting" in self._sprites else 0
         win_x, win_y, mode = compute_perch_position(
             target,
@@ -828,6 +830,8 @@ class NeonPetWindow(QWidget):
             seat_overlap_px=seat_overlap,
             sprite_bottom_margin_px=CANVAS_PADDING_BOTTOM,
             side=self._perch_side,
+            slot_index=self._perch_slot,
+            slot_spacing_px=slot_spacing,
         )
         self._last_followed_window_id = target.window_id
         self._last_followed_geom = (target.x, target.y, target.width, target.height)
@@ -941,6 +945,7 @@ class NeonPetWindow(QWidget):
             screen_w = screen.geometry().width() if screen is not None else 1920
             screen_h = screen.geometry().height() if screen is not None else 1200
             sprite_h = int(round(self._sprites["idle"].height() * self._scale))
+            slot_spacing = int(round(self._sprites["idle"].width() * self._scale)) + 12
             seat_overlap = int(round(sprite_h * 0.06)) if "sitting" in self._sprites else 0
             win_x, win_y, mode = compute_perch_position(
                 chosen,
@@ -952,6 +957,8 @@ class NeonPetWindow(QWidget):
                 seat_overlap_px=seat_overlap,
                 sprite_bottom_margin_px=CANVAS_PADDING_BOTTOM,
                 side=self._perch_side,
+                slot_index=self._perch_slot,
+                slot_spacing_px=slot_spacing,
             )
             self._last_followed_window_id = chosen.window_id
             self.start_walk_to(QPoint(win_x, win_y), perch_on_top=(mode == "top"))

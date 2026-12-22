@@ -172,7 +172,9 @@ def compute_perch_position(
     titlebar_h: int = TITLEBAR_HEIGHT_PX,
     seat_overlap_px: int = 0,
     sprite_bottom_margin_px: int = SPRITE_BOTTOM_MARGIN_PX,
-    side: str = "left",
+    side: str = "right",
+    slot_index: int = 0,
+    slot_spacing_px: int = 150,
 ) -> tuple[int, int, str]:
     """
     Compute top-left NeonPetWindow coordinates to sit on a window's top edge or bottom corner.
@@ -187,7 +189,9 @@ def compute_perch_position(
         titlebar_h: Estimated window-manager titlebar height above client area.
         seat_overlap_px: Downward pixel overlap so dangling legs hang over the titlebar.
         sprite_bottom_margin_px: Distance in pixels from sprite feet to window bottom edge.
-        side: Preferred horizontal slot (`"left"` or `"right"`).
+        side: Preferred horizontal anchor (`"right"` or `"left"`).
+        slot_index: Horizontal slot offset (`0` = rightmost, `1` = next left, `2` = further left).
+        slot_spacing_px: Horizontal spacing in pixels between adjacent pet slots.
 
     Returns:
         Tuple `(win_x, win_y, mode)` where `mode` is `"top"` or `"corner"`.
@@ -195,19 +199,22 @@ def compute_perch_position(
     top_edge_y = target.y - titlebar_h
     feet_offset_from_top = pet_win_h - sprite_bottom_margin_px
     sprite_top_when_perched = top_edge_y + seat_overlap_px - sprite_h
+    slot_offset = max(0, slot_index) * max(1, slot_spacing_px)
 
     if sprite_top_when_perched >= -16:
-        fraction = 0.72 if side == "right" else 0.28
-        anchor_x = target.x + int(target.width * fraction) - (pet_win_w // 2)
+        if side == "left":
+            anchor_x = target.x + int(target.width * 0.25) - (pet_win_w // 2) + slot_offset
+        else:
+            anchor_x = target.x + int(target.width * 0.80) - (pet_win_w // 2) - slot_offset
         anchor_x = max(target.x - (pet_win_w // 4), anchor_x)
         win_x = max(0, min(screen_w - pet_win_w, anchor_x))
         win_y = top_edge_y + seat_overlap_px - feet_offset_from_top
         return win_x, win_y, "top"
 
-    if side == "right":
-        corner_x = target.x + target.width - pet_win_w - 8
+    if side == "left":
+        corner_x = target.x + 8 + slot_offset
     else:
-        corner_x = target.x + 8
+        corner_x = target.x + target.width - pet_win_w - 8 - slot_offset
     corner_y = target.y + target.height - feet_offset_from_top - 8
     win_x = max(0, min(screen_w - pet_win_w, corner_x))
     win_y = max(0, min(screen_h - feet_offset_from_top, corner_y))

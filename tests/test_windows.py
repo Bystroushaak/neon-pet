@@ -111,3 +111,27 @@ def test_compute_perch_position_top_for_small_window_and_corner_for_maximized() 
         side="right",
     )
     assert max_left_x < max_right_x
+
+    slot0_x, _, _ = compute_perch_position(
+        maximized,
+        pet_win_w=294,
+        pet_win_h=370,
+        sprite_h=210,
+        screen_w=1920,
+        screen_h=1200,
+        side="right",
+        slot_index=0,
+        slot_spacing_px=150,
+    )
+    slot1_x, _, _ = compute_perch_position(
+        maximized,
+        pet_win_w=294,
+        pet_win_h=370,
+        sprite_h=210,
+        screen_w=1920,
+        screen_h=1200,
+        side="right",
+        slot_index=1,
+        slot_spacing_px=150,
+    )
+    assert slot0_x - slot1_x == 150
