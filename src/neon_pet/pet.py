@@ -43,6 +43,8 @@ from neon_pet.paths import get_data_dir
 from neon_pet.paths import get_pid_path
 from neon_pet.chat import AgyChatWorker
 from neon_pet.paths import get_socket_path
+from neon_pet.paths import get_profile_name
+from neon_pet.paths import set_profile_name
 from neon_pet.paths import get_position_path
 from neon_pet.subroutines import SubroutineStep
 from neon_pet.subroutines import SUBROUTINE_NAMES
@@ -130,9 +132,14 @@ def main() -> None:
     """Parse arguments, initialize Qt application, and run the desktop pet."""
     parser = argparse.ArgumentParser(description="Run the Neon desktop pet.")
     parser.add_argument(
+        "--profile",
+        default=get_profile_name(),
+        help="Pet profile name (`neon`, `claude`, `astra`, ...).",
+    )
+    parser.add_argument(
         "--sprites",
         type=Path,
-        default=get_default_sprites_dir(),
+        default=None,
         help="Directory containing pose PNG files.",
     )
     parser.add_argument(
@@ -143,11 +150,14 @@ def main() -> None:
     )
     args = parser.parse_args()
 
+    profile = set_profile_name(args.profile)
+    sprites_dir = args.sprites if args.sprites is not None else get_default_sprites_dir(profile)
+
     get_data_dir().mkdir(parents=True, exist_ok=True)
     app = QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(True)
 
-    pet = NeonPetWindow(sprites_dir=args.sprites, scale=args.scale)
+    pet = NeonPetWindow(sprites_dir=sprites_dir, scale=args.scale, profile=profile)
     server = CommandSocketServer(get_socket_path(), pet.handle_command)
     pet.destroyed.connect(server.close)
 
@@ -455,8 +465,11 @@ class SpeechBubbleWindow(QWidget):
 class NeonPetWindow(QWidget):
     """Frameless transparent always-on-top window rendering the sprite and speech bubble."""
 
-    def __init__(self, sprites_dir: Path, scale: float = 0.75) -> None:
+    def __init__(self, sprites_dir: Path, scale: float = 0.75, profile: str = "neon") -> None:
         super().__init__()
+        self._profile = profile.strip().lower() or "neon"
+        self._display_name = self._profile.capitalize()
+        self._perch_side = "right" if self._profile == "claude" else "left"
         self._sprites = load_sprites(sprites_dir)
         self._scale = scale
         self._pose = "idle"
@@ -489,10 +502,12 @@ class NeonPetWindow(QWidget):
         self._walk_arrival_text = ""
 
         self._bubble_window = SpeechBubbleWindow(on_dismiss=self._clear_bubble)
-        self._chat_popup = PetChatPopup()
+        self._bubble_window.setWindowTitle(f"{self._display_name} Pet Bubble")
+        self._chat_popup = PetChatPopup(display_name=self._display_name)
         self._chat_popup.submitted.connect(self._on_chat_submitted)
         self._chat_worker: AgyChatWorker | None = None
-        self._autonomous_state = AutonomousState(mode="quiet")
+        default_auto_mode = "quiet" if self._profile == "neon" else "off"
+        self._autonomous_state = AutonomousState(mode=default_auto_mode)
         self._autonomous_worker: AutonomousTriageWorker | None = None
         self._dance_to_music = True
         self._music_dancing = False
@@ -527,7 +542,8 @@ class NeonPetWindow(QWidget):
 
         self._autonomous_timer = QTimer(self)
         self._autonomous_timer.timeout.connect(self._tick_autonomous)
-        self._autonomous_timer.start(POLL_INTERVAL_MS)
+        if self._autonomous_state.mode != "off":
+            self._autonomous_timer.start(POLL_INTERVAL_MS)
 
         self._double_click_timer = QTimer(self)
         self._double_click_timer.setSingleShot(True)
@@ -563,7 +579,7 @@ class NeonPetWindow(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
-        self.setWindowTitle("Neon Pet")
+        self.setWindowTitle(f"{self._display_name} Pet")
 
     def _max_sprite_size(self) -> tuple[int, int]:
         max_w = max(pix.width() for pix in self._sprites.values())
@@ -811,6 +827,7 @@ class NeonPetWindow(QWidget):
             screen_h=screen_h,
             seat_overlap_px=seat_overlap,
             sprite_bottom_margin_px=CANVAS_PADDING_BOTTOM,
+            side=self._perch_side,
         )
         self._last_followed_window_id = target.window_id
         self._last_followed_geom = (target.x, target.y, target.width, target.height)
@@ -934,6 +951,7 @@ class NeonPetWindow(QWidget):
                 screen_h=screen_h,
                 seat_overlap_px=seat_overlap,
                 sprite_bottom_margin_px=CANVAS_PADDING_BOTTOM,
+                side=self._perch_side,
             )
             self._last_followed_window_id = chosen.window_id
             self.start_walk_to(QPoint(win_x, win_y), perch_on_top=(mode == "top"))

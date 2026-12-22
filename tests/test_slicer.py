@@ -49,3 +49,43 @@ def test_slice_sprite_sheet_removes_white_bg_and_aligns_poses(tmp_path: Path) ->
 
     assert len(sizes) == 1
     assert next(iter(sizes))[1] == 100
+
+
+def test_slicer_preserves_amber_sclera_and_small_props_while_clearing_body_holes(
+    tmp_path: Path,
+) -> None:
+    from neon_pet.slicer import remove_white_background
+
+    img = Image.new("RGBA", (200, 300), (255, 255, 255, 255))
+    draw = ImageDraw.Draw(img)
+
+    draw.rectangle((40, 60, 160, 260), fill=(70, 65, 60, 255))
+    draw.ellipse((70, 95, 110, 125), fill=(255, 255, 255, 255))
+    draw.ellipse((82, 102, 102, 120), fill=(195, 130, 35, 255))
+    draw.rectangle((92, 170, 104, 180), fill=(255, 255, 255, 255))
+    draw.rectangle((55, 200, 95, 245), fill=(255, 255, 255, 255))
+
+    cleaned = remove_white_background(img)
+    assert cleaned.getpixel((0, 0))[3] == 0
+    assert cleaned.getpixel((76, 110))[3] == 255
+    assert cleaned.getpixel((98, 175))[3] == 255
+    assert cleaned.getpixel((75, 222))[3] == 0
+
+
+def test_slicer_preserves_claude_idle_sclera_and_headlamp(tmp_path: Path) -> None:
+    claude_idle = Path(__file__).resolve().parents[1] / "assets" / "sprites" / "claude" / "idle.png"
+    if not claude_idle.is_file():
+        return
+
+    img = Image.open(claude_idle).convert("RGBA")
+    assert img.getpixel((0, 0))[3] == 0
+    alpha = img.getchannel("A")
+    w, h = img.size
+    face_opaque = sum(
+        1
+        for y in range(int(h * 0.30), int(h * 0.42))
+        for x in range(int(w * 0.32), int(w * 0.68))
+        if alpha.getpixel((x, y)) == 255
+    )
+    face_total = (int(h * 0.42) - int(h * 0.30)) * (int(w * 0.68) - int(w * 0.32))
+    assert face_opaque / face_total > 0.98

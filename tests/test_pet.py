@@ -227,3 +227,30 @@ def test_strip_take_focus_protocol_removes_wm_take_focus(
 
     assert len(calls) == 2
     assert calls[1][-1] == "WM_DELETE_WINDOW,_NET_WM_PING"
+
+
+def test_claude_profile_uses_isolated_paths_right_perch_and_autonomous_off(
+    qt_app: QApplication,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from neon_pet.paths import ENV_PROFILE
+    from neon_pet.paths import get_data_dir
+
+    monkeypatch.delenv(ENV_DATA_DIR, raising=False)
+    monkeypatch.delenv(ENV_PROFILE, raising=False)
+    neon_dir = get_data_dir()
+    assert neon_dir.name == "neon-pet"
+
+    monkeypatch.setenv(ENV_PROFILE, "claude")
+    claude_dir = get_data_dir()
+    assert claude_dir != neon_dir
+    assert claude_dir.name == "claude"
+
+    monkeypatch.setenv(ENV_DATA_DIR, str(tmp_path))
+    pet = NeonPetWindow(sprites_dir=make_sprite_dir(tmp_path), scale=1.0, profile="claude")
+    assert pet.windowTitle() == "Claude Pet"
+    assert pet._perch_side == "right"
+    assert pet._autonomous_state.mode == "off"
+    assert not pet._autonomous_timer.isActive()
+    pet.close()

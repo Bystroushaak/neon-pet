@@ -9,11 +9,18 @@ import argparse
 from pathlib import Path
 
 from neon_pet.paths import get_socket_path
+from neon_pet.paths import get_profile_name
+from neon_pet.paths import set_profile_name
 
 
 def main(argv: list[str] | None = None) -> None:
     """Parse CLI arguments and send a JSON command over the pet Unix socket."""
     parser = argparse.ArgumentParser(description="Speak or change pose on Neon desktop pet.")
+    parser.add_argument(
+        "--profile",
+        default=get_profile_name(),
+        help="Pet profile name (`neon`, `claude`, `astra`, ...).",
+    )
     parser.add_argument("text", nargs="*", help="Speech bubble text to display.")
     parser.add_argument(
         "--pose",
@@ -39,6 +46,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--clear", action="store_true", help="Hide the current speech bubble.")
     parser.add_argument("--quit", action="store_true", help="Stop the desktop pet daemon.")
     args = parser.parse_args(argv)
+    set_profile_name(args.profile)
 
     payload = build_payload(args)
     send_command(payload, get_socket_path())

@@ -7,16 +7,37 @@ import tempfile
 from pathlib import Path
 
 ENV_DATA_DIR = "NEON_PET_DATA_DIR"
-REPO_SPRITES_DIR = Path(__file__).resolve().parents[2] / "assets" / "sprites" / "neon"
+ENV_PROFILE = "NEON_PET_PROFILE"
+DEFAULT_PROFILE = "neon"
+REPO_SPRITES_ROOT = Path(__file__).resolve().parents[2] / "assets" / "sprites"
+REPO_SPRITES_DIR = REPO_SPRITES_ROOT / DEFAULT_PROFILE
+
+
+def get_profile_name() -> str:
+    """Return active pet profile name (`neon`, `claude`, `astra`, ...)."""
+    raw = os.environ.get(ENV_PROFILE, "").strip().lower()
+    return raw or DEFAULT_PROFILE
+
+
+def set_profile_name(profile: str) -> str:
+    """Set the active pet profile in process environment and return normalized name."""
+    cleaned = profile.strip().lower() or DEFAULT_PROFILE
+    os.environ[ENV_PROFILE] = cleaned
+    return cleaned
 
 
 def get_data_dir() -> Path:
-    """Return the runtime data directory, honoring NEON_PET_DATA_DIR when set."""
+    """Return the runtime data directory, honoring NEON_PET_DATA_DIR and profile."""
     override = os.environ.get(ENV_DATA_DIR, "").strip()
     if override:
         return Path(override).expanduser()
 
-    return Path.home() / ".local" / "share" / "neon-pet"
+    base = Path.home() / ".local" / "share" / "neon-pet"
+    profile = get_profile_name()
+    if profile == DEFAULT_PROFILE:
+        return base
+
+    return base / "profiles" / profile
 
 
 def get_socket_path() -> Path:
@@ -73,9 +94,18 @@ def get_custom_sprites_dir() -> Path:
     return get_data_dir() / "sprites" / "custom"
 
 
-def get_default_sprites_dir() -> Path:
-    """Return the bundled sprite directory, falling back to the user data dir."""
+def get_default_sprites_dir(profile: str | None = None) -> Path:
+    """Return the bundled sprite directory for the active profile, falling back to data dir."""
+    active_profile = (profile or get_profile_name()).strip().lower() or DEFAULT_PROFILE
+    repo_candidate = REPO_SPRITES_ROOT / active_profile
+    if repo_candidate.is_dir():
+        return repo_candidate
+
+    local_candidate = get_data_dir() / "sprites" / active_profile
+    if local_candidate.is_dir():
+        return local_candidate
+
     if REPO_SPRITES_DIR.is_dir():
         return REPO_SPRITES_DIR
 
-    return get_data_dir() / "sprites" / "neon"
+    return get_data_dir() / "sprites" / DEFAULT_PROFILE

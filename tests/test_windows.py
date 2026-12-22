@@ -69,3 +69,45 @@ def test_compute_perch_position_top_for_small_window_and_corner_for_maximized() 
     assert max_mode == "corner"
     assert 0 <= cx <= 1920 - 294
     assert 0 <= cy <= 1200 - (370 - 12)
+
+    left_x, _, left_mode = compute_perch_position(
+        small,
+        pet_win_w=294,
+        pet_win_h=370,
+        sprite_h=210,
+        screen_w=1920,
+        screen_h=1200,
+        side="left",
+    )
+    right_x, _, right_mode = compute_perch_position(
+        small,
+        pet_win_w=294,
+        pet_win_h=370,
+        sprite_h=210,
+        screen_w=1920,
+        screen_h=1200,
+        side="right",
+    )
+    assert left_mode == "top"
+    assert right_mode == "top"
+    assert left_x < right_x
+
+    max_left_x, _, _ = compute_perch_position(
+        maximized,
+        pet_win_w=294,
+        pet_win_h=370,
+        sprite_h=210,
+        screen_w=1920,
+        screen_h=1200,
+        side="left",
+    )
+    max_right_x, _, _ = compute_perch_position(
+        maximized,
+        pet_win_w=294,
+        pet_win_h=370,
+        sprite_h=210,
+        screen_w=1920,
+        screen_h=1200,
+        side="right",
+    )
+    assert max_left_x < max_right_x

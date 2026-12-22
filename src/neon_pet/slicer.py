@@ -218,10 +218,11 @@ def remove_white_background(image: Image.Image) -> Image.Image:
 
 def _remove_enclosed_white_pockets(arr: np.ndarray, min_pixels: int = 6) -> None:
     """
-    Clear interior neutral-white background pockets enclosed by lineart.
+    Clear large interior neutral-white background pockets enclosed by lineart.
 
-    Protects sclera and cyan props (such as the glowing laptop) by skipping pockets
-    whose immediate border touches cyan/turquoise or pink mouth pixels.
+    Protects sclera (adjacent to any colored iris or mouth in the face band),
+    small enclosed highlights/props (such as headlamp lenses or buttons), and
+    cyan-bordered props (such as the glowing laptop).
     """
     h, w, _ = arr.shape
     rgb = arr[:, :, :3].astype(np.int16)
@@ -236,6 +237,8 @@ def _remove_enclosed_white_pockets(arr: np.ndarray, min_pixels: int = 6) -> None
     is_pink_mouth = (
         (alpha >= 200) & ((rgb[:, :, 0] - rgb[:, :, 1]) >= 22) & ((rgb[:, :, 0] - rgb[:, :, 2]) >= 10)
     )
+    is_colored_face_feature = (alpha >= 200) & (chroma >= 28) & (luminance < 225)
+    min_body_hole_pixels = max(min_pixels, int(h * w * 0.004))
 
     seen = np.zeros((h, w), dtype=bool)
     ys, xs = np.nonzero(is_white)
@@ -259,7 +262,7 @@ def _remove_enclosed_white_pockets(arr: np.ndarray, min_pixels: int = 6) -> None
 
         avg_y = sum(cy for cy, _ in component) / len(component)
         avg_x = sum(cx for _, cx in component) / len(component)
-        in_face_band = (h * 0.26 <= avg_y < h * 0.46) and (w * 0.28 <= avg_x <= w * 0.72)
+        in_face_band = (h * 0.22 <= avg_y < h * 0.50) and (w * 0.24 <= avg_x <= w * 0.76)
         touches_protected = False
         if in_face_band:
             for cy, cx in component:
@@ -267,21 +270,28 @@ def _remove_enclosed_white_pockets(arr: np.ndarray, min_pixels: int = 6) -> None
                 y1 = min(h, cy + 4)
                 x0 = max(0, cx - 3)
                 x1 = min(w, cx + 4)
-                if is_cyan_detail[y0:y1, x0:x1].any() or is_pink_mouth[y0:y1, x0:x1].any():
+                if (
+                    is_cyan_detail[y0:y1, x0:x1].any()
+                    or is_pink_mouth[y0:y1, x0:x1].any()
+                    or is_colored_face_feature[y0:y1, x0:x1].any()
+                ):
                     touches_protected = True
                     break
         else:
-            border_total = 0
-            border_cyan = 0
-            comp_set = set(component)
-            for cy, cx in component:
-                for ny, nx in ((cy - 1, cx), (cy + 1, cx), (cy, cx - 1), (cy, cx + 1)):
-                    if 0 <= ny < h and 0 <= nx < w and (ny, nx) not in comp_set:
-                        border_total += 1
-                        if is_cyan_detail[ny, nx]:
-                            border_cyan += 1
-            if border_total > 0 and border_cyan / border_total > 0.35:
+            if len(component) < min_body_hole_pixels:
                 touches_protected = True
+            else:
+                border_total = 0
+                border_cyan = 0
+                comp_set = set(component)
+                for cy, cx in component:
+                    for ny, nx in ((cy - 1, cx), (cy + 1, cx), (cy, cx - 1), (cy, cx + 1)):
+                        if 0 <= ny < h and 0 <= nx < w and (ny, nx) not in comp_set:
+                            border_total += 1
+                            if is_cyan_detail[ny, nx]:
+                                border_cyan += 1
+                if border_total > 0 and border_cyan / border_total > 0.35:
+                    touches_protected = True
 
         if not touches_protected:
             for cy, cx in component:

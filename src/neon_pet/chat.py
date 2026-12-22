@@ -442,7 +442,7 @@ class PetChatPopup(QWidget):
 
     submitted = pyqtSignal(str, bool)
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(self, display_name: str = "Neon", parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setWindowFlags(
             Qt.WindowType.FramelessWindowHint
@@ -450,11 +450,11 @@ class PetChatPopup(QWidget):
             | Qt.WindowType.WindowStaysOnTopHint
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
-        self.setWindowTitle("Neon Pet Chat")
+        self.setWindowTitle(f"{display_name} Pet Chat")
         self.setFixedWidth(CHAT_POPUP_WIDTH)
 
         self._input = QLineEdit(self)
-        self._input.setPlaceholderText("Ask Neon...")
+        self._input.setPlaceholderText(f"Ask {display_name}...")
         self._input.returnPressed.connect(self._submit)
         self._input.setStyleSheet(
             "QLineEdit {"
