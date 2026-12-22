@@ -50,6 +50,8 @@ from neon_pet.subroutines import build_subroutine
 from neon_pet.subroutines import parse_custom_steps
 from neon_pet.paths import get_interactions_path
 from neon_pet.slicer import slice_single_sprite
+from neon_pet.music import MusicBeatWorker
+from neon_pet.music import bpm_to_rave_step_ms
 from neon_pet.windows import find_target_window
 from neon_pet.autonomous import AUTONOMOUS_MODES
 from neon_pet.autonomous import POLL_INTERVAL_MS
@@ -492,6 +494,9 @@ class NeonPetWindow(QWidget):
         self._chat_worker: AgyChatWorker | None = None
         self._autonomous_state = AutonomousState(mode="quiet")
         self._autonomous_worker: AutonomousTriageWorker | None = None
+        self._dance_to_music = True
+        self._music_dancing = False
+        self._music_worker: MusicBeatWorker | None = None
 
         self._pose_timer = QTimer(self)
         self._pose_timer.setSingleShot(True)
@@ -528,6 +533,7 @@ class NeonPetWindow(QWidget):
         self._resize_to_sprite()
         self._restore_position()
         self._update_window_mask()
+        self._start_music_worker()
 
     @property
     def pose(self) -> str:
@@ -642,6 +648,10 @@ class NeonPetWindow(QWidget):
             mode = str(payload.get("mode", "quiet")).strip().lower()
             if mode in AUTONOMOUS_MODES:
                 self._set_autonomous_mode(mode)
+            return
+
+        if cmd == "music_dance":
+            self._toggle_dance_to_music(bool(payload.get("enabled", True)))
             return
 
         if cmd == "pose":
@@ -1170,7 +1180,8 @@ class NeonPetWindow(QWidget):
         self.open_chat_popup()
 
     def closeEvent(self, event) -> None:
-        """Close the auxiliary speech bubble and mini-chat windows when the pet exits."""
+        """Close auxiliary windows and stop background audio monitor when exiting."""
+        self._stop_music_worker()
         self._bubble_window.close()
         self._chat_popup.close()
         super().closeEvent(event)
@@ -1253,6 +1264,11 @@ class NeonPetWindow(QWidget):
         sticky_action.triggered.connect(self._toggle_all_workspaces)
         menu.addAction(sticky_action)
 
+        music_action = QAction("Dance to Music", menu, checkable=True)
+        music_action.setChecked(self._dance_to_music)
+        music_action.triggered.connect(self._toggle_dance_to_music)
+        menu.addAction(music_action)
+
         roam_menu = menu.addMenu("Window Roaming")
         for label, mode in (
             ("Off", "off"),
@@ -1315,6 +1331,7 @@ class NeonPetWindow(QWidget):
         menu.exec(global_pos)
 
     def _stop_routine_and_rest(self) -> None:
+        self._music_dancing = False
         self._stop_subroutine(restore_home=True)
         self.set_pose(self._resting_pose(), duration_ms=0)
 
@@ -1429,6 +1446,65 @@ class NeonPetWindow(QWidget):
 
     def _on_autonomous_finished(self) -> None:
         self._autonomous_worker = None
+
+    def _start_music_worker(self) -> None:
+        if os.environ.get("QT_QPA_PLATFORM") == "offscreen" or not self._dance_to_music:
+            return
+        if self._music_worker is not None and self._music_worker.isRunning():
+            return
+        worker = MusicBeatWorker(parent=self)
+        worker.beat_state_changed.connect(self._on_music_beat_state)
+        self._music_worker = worker
+        worker.start()
+
+    def _stop_music_worker(self) -> None:
+        worker = self._music_worker
+        self._music_worker = None
+        if worker is not None:
+            worker.stop()
+            worker.wait(1500)
+
+    def _toggle_dance_to_music(self, enabled: bool) -> None:
+        self._dance_to_music = enabled
+        if not enabled:
+            self._stop_music_worker()
+            if self._music_dancing:
+                self._stop_routine_and_rest()
+            return
+        self._start_music_worker()
+
+    def _on_music_beat_state(self, is_music: bool, bpm: float) -> None:
+        if not self._dance_to_music:
+            return
+
+        if not is_music:
+            if self._music_dancing:
+                self._music_dancing = False
+                self._stop_subroutine(restore_home=True)
+                self.set_pose(self._resting_pose(), duration_ms=0)
+            return
+
+        if self._chat_worker is not None and self._chat_worker.isRunning():
+            return
+
+        if self._walk_target is not None:
+            return
+
+        if self._subroutine_steps and not self._music_dancing:
+            return
+
+        _, active_id = list_current_workspace_windows()
+        if is_window_fullscreen(active_id):
+            return
+
+        step_ms = bpm_to_rave_step_ms(bpm)
+        self._music_dancing = True
+        steps = build_subroutine("rave", silent=True, step_ms=step_ms)
+        if self._subroutine_steps:
+            self._subroutine_steps = steps
+            self._subroutine_loop = True
+            return
+        self.start_subroutine(steps, loop=True)
 
 
 class CommandSocketServer:

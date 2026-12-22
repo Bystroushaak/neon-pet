@@ -19,13 +19,21 @@ class SubroutineStep:
     text: str | None = None
 
 
-def build_subroutine(name: str, text: str = "") -> list[SubroutineStep]:
+def build_subroutine(
+    name: str,
+    text: str = "",
+    *,
+    silent: bool = False,
+    step_ms: int | None = None,
+) -> list[SubroutineStep]:
     """
     Build a sequence of choreography steps for a named built-in subroutine.
 
     Args:
-        name: Built-in subroutine name (`dance`, `celebrate`, `alarm`, `mail`).
+        name: Built-in subroutine name (`dance`, `rave`, `celebrate`, `alarm`, `mail`).
         text: Optional speech bubble text attached to the routine.
+        silent: When True and `text` is empty, suppress the default speech bubble.
+        step_ms: Optional override for per-step duration in milliseconds (used by `rave`).
 
     Returns:
         Ordered list of SubroutineStep records ending back at the home offset.
@@ -37,7 +45,7 @@ def build_subroutine(name: str, text: str = "") -> list[SubroutineStep]:
         return _dance_steps(text)
 
     if name == "rave":
-        return _rave_steps(text)
+        return _rave_steps(text, silent=silent, step_ms=step_ms)
 
     if name == "celebrate":
         return _celebrate_steps(text)
@@ -107,8 +115,13 @@ def _dance_steps(text: str) -> list[SubroutineStep]:
     ]
 
 
-def _rave_steps(text: str) -> list[SubroutineStep]:
-    bubble = text or "Tomorrow is a helluva day! ♪"
+def _rave_steps(
+    text: str,
+    *,
+    silent: bool = False,
+    step_ms: int | None = None,
+) -> list[SubroutineStep]:
+    bubble: str | None = text if text else (None if silent else "Tomorrow is a helluva day! ♪")
     choreography = (
         ("rave_17", 190, 0, 0),
         ("rave_18", 180, 0, -6),
@@ -138,10 +151,11 @@ def _rave_steps(text: str) -> list[SubroutineStep]:
     )
     steps: list[SubroutineStep] = []
     for idx, (pose, duration_ms, dx, dy) in enumerate(choreography):
+        actual_ms = step_ms if step_ms is not None else duration_ms
         steps.append(
             SubroutineStep(
                 pose,
-                duration_ms,
+                actual_ms,
                 dx=dx,
                 dy=dy,
                 text=bubble if idx == 0 else None,
