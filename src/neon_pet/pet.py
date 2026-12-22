@@ -1274,6 +1274,10 @@ class NeonPetWindow(QWidget):
             action.setChecked(self._autonomous_state.mode == mode)
             action.triggered.connect(lambda _checked=False, m=mode: self._set_autonomous_mode(m))
             auto_menu.addAction(action)
+        auto_menu.addSeparator()
+        trigger_now_action = QAction("Trigger Now", auto_menu)
+        trigger_now_action.triggered.connect(lambda _checked=False: self._tick_autonomous(force=True))
+        auto_menu.addAction(trigger_now_action)
 
         sub_menu = menu.addMenu("Subroutines")
         if self._subroutine_steps:
@@ -1344,7 +1348,7 @@ class NeonPetWindow(QWidget):
         if not self._autonomous_timer.isActive():
             self._autonomous_timer.start(POLL_INTERVAL_MS)
 
-    def _tick_autonomous(self) -> None:
+    def _tick_autonomous(self, force: bool = False) -> None:
         if os.environ.get("QT_QPA_PLATFORM") == "offscreen":
             return
 
@@ -1367,7 +1371,7 @@ class NeonPetWindow(QWidget):
             self._autonomous_state.observe_window(active_win.title, now)
 
         fullscreen = is_window_fullscreen(active_id)
-        if not self._autonomous_state.should_trigger(
+        if not force and not self._autonomous_state.should_trigger(
             now,
             is_fullscreen=fullscreen,
             is_agent_busy=is_busy,
@@ -1398,6 +1402,11 @@ class NeonPetWindow(QWidget):
 
     def _on_autonomous_decided(self, decision: TriageDecision) -> None:
         self._autonomous_state.mark_triaged(time.monotonic(), decision)
+        ts = datetime.now().strftime("%H:%M:%S")
+        print(
+            f"[autonomous {ts}] action={decision.action} pose={decision.pose} text={decision.text!r}",
+            flush=True,
+        )
         if decision.action == "SKIP":
             return
 

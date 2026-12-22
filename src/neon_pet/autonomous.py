@@ -106,11 +106,10 @@ class AutonomousState:
 
     def record_user_interaction(self, kind: str, now: float) -> None:
         """Reset backoff when the user pets or chats with Neon."""
+        del now
         self._ignored_count = 0
         self._recent_interactions.append(kind)
         self._has_fresh_interaction = True
-        if self._last_triage_at == 0.0:
-            self._last_triage_at = now
 
     def should_trigger(
         self,

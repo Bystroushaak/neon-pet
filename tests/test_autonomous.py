@@ -54,6 +54,13 @@ def test_autonomous_state_backoff_and_interaction_reset() -> None:
     assert state.current_cooldown_seconds() == 60
 
 
+def test_interaction_before_first_triage_does_not_arm_cooldown() -> None:
+    state = AutonomousState(mode="quiet", debounce_seconds=20.0, cooldowns=(480, 1200, 2700))
+    state.record_user_interaction("headpat", now=5.0)
+    state.observe_window("Firefox", now=10.0)
+    assert state.should_trigger(35.0, is_fullscreen=False, is_agent_busy=False)
+
+
 def test_autonomous_state_off_mode_never_triggers() -> None:
     state = AutonomousState(mode="off", debounce_seconds=1.0)
     state.observe_window("IRC", now=0.0)
