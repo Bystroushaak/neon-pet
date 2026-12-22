@@ -110,13 +110,21 @@ def _dance_steps(text: str) -> list[SubroutineStep]:
 def _rave_steps(text: str) -> list[SubroutineStep]:
     bubble = text or "Tomorrow is a helluva day! ♪"
     choreography = (
+        ("rave_17", 190, 0, 0),
+        ("rave_18", 180, 0, -6),
         ("rave_1", 170, -6, 0),
         ("rave_2", 170, -10, 0),
+        ("rave_19", 180, -8, 0),
         ("rave_3", 170, -4, -4),
         ("rave_4", 170, 4, 0),
+        ("rave_20", 180, 6, 0),
         ("rave_5", 170, 10, 0),
         ("rave_6", 170, 6, 0),
+        ("rave_21", 180, -6, -8),
         ("rave_7", 170, 0, -4),
+        ("rave_22", 200, 0, -2),
+        ("rave_23", 200, 4, -4),
+        ("rave_24", 200, 10, 0),
         ("rave_8", 170, -4, 0),
         ("rave_9", 180, 10, -8),
         ("rave_10", 180, -10, -8),

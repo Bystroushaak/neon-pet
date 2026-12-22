@@ -91,6 +91,14 @@ VALID_POSES = (
     "rave_14",
     "rave_15",
     "rave_16",
+    "rave_17",
+    "rave_18",
+    "rave_19",
+    "rave_20",
+    "rave_21",
+    "rave_22",
+    "rave_23",
+    "rave_24",
 )
 BUBBLE_MAX_WIDTH = 270
 BUBBLE_PADDING_X = 14
