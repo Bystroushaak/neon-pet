@@ -7,7 +7,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from PyQt6.QtCore import QProcess, QProcessEnvironment, Qt, QTimer
+from PyQt6.QtCore import QEvent, QProcess, QProcessEnvironment, Qt, QTimer
 from PyQt6.QtGui import QColor, QFont, QTextCursor
 from PyQt6.QtWidgets import (
     QApplication,
@@ -133,6 +133,8 @@ class Chat(QWidget):
         self.extra = set()
         self.drafts = {}
         self.seen = {}
+        self.pet_unread = set()
+        self.pet_ranges = []
         self.signature = self.pending = None
         self.displayed = None
         self.messages = {"#general": [], MONITOR: []}
@@ -178,6 +180,13 @@ class Chat(QWidget):
         right.addLayout(header)
         self.history = QTextBrowser()
         self.history.setOpenLinks(False)
+        # Wait until Qt has finished layout and restored the scroll position.
+        self.read_timer = QTimer(self)
+        self.read_timer.setSingleShot(True)
+        self.read_timer.timeout.connect(self.mark_visible_pets)
+        self.history.verticalScrollBar().valueChanged.connect(self.schedule_read)
+        self.history.viewport().installEventFilter(self)
+        self.installEventFilter(self)
         right.addWidget(self.history, 1)
         self.compose = QWidget()
         row = QHBoxLayout(self.compose)
@@ -224,6 +233,13 @@ class Chat(QWidget):
             self.status.hide()
         me = snap.agents.get(self.actor)
         self.joined = me.joined if me else set()
+        # Start with a clean slate and discard entries rotated out of the bus.
+        if BUS in self.messages:
+            current = set(pet_views[BUS])
+            self.pet_unread.intersection_update(current)
+            self.pet_unread.update(
+                m for m in current.difference(self.messages[BUS]) if m.actor != "user"
+            )
         self.messages = {
             key: [] for key in snap.rooms | self.extra | {MONITOR, self.current}
         }
@@ -242,17 +258,59 @@ class Chat(QWidget):
         self.messages.update(pet_views)
         self.render(False)
 
+    def eventFilter(self, watched, event):
+        if event.type() in (
+            QEvent.Type.WindowActivate,
+            QEvent.Type.Resize,
+            QEvent.Type.Show,
+        ):
+            self.schedule_read()
+        return super().eventFilter(watched, event)
+
+    def schedule_read(self):
+        if self.current in PETS:
+            self.read_timer.start(0)
+
+    def mark_visible_pets(self):
+        if (
+            self.current not in PETS
+            or not self.pet_unread
+            or not self.isActiveWindow()
+            or self.isMinimized()
+            or not self.history.isVisible()
+        ):
+            return
+        cursor = self.history.textCursor()
+        height = self.history.viewport().height()
+        before = len(self.pet_unread)
+        for msg, start, end in self.pet_ranges:
+            if msg not in self.pet_unread:
+                continue
+            cursor.setPosition(start)
+            if self.history.cursorRect(cursor).top() >= height:
+                break
+            cursor.setPosition(end)
+            if self.history.cursorRect(cursor).bottom() >= 0:
+                self.pet_unread.remove(msg)
+        if len(self.pet_unread) != before:
+            for key in PETS:
+                self.update_badge(key)
+
+    def update_badge(self, key):
+        history = self.messages[key]
+        if key in PETS:
+            diff = sum(m in self.pet_unread for m in history)
+        else:
+            diff = len(history) - self.seen.setdefault(key, len(history))
+        self.items[key].setText(
+            PETS.get(key, key) + (f"   • {diff}" if diff > 0 else "")
+        )
+
     def render(self, switched):
         key = self.current
         events = self.messages[key]
-
-        def marker(k):
-            history = self.messages[k]
-            if k in PETS:
-                return history[-1].at if history else ""
-            return len(history)
-
-        self.seen[key] = marker(key)
+        if key not in PETS:
+            self.seen[key] = len(events)
         self.nav.blockSignals(True)
         keys_now = frozenset(self.messages)
         rebuild = getattr(self, "nav_keys", None) != keys_now
@@ -271,16 +329,10 @@ class Chat(QWidget):
                 section.setFlags(Qt.ItemFlag.NoItemFlags)
                 section.setForeground(QColor("#93a5c3"))
             for k in keys:
-                last = self.seen.setdefault(k, marker(k))
-                diff = (
-                    sum(m.at > last for m in self.messages[k])
-                    if k in PETS
-                    else len(self.messages[k]) - last
-                )
                 if rebuild:
                     self.items[k] = QListWidgetItem(self.nav)
                 item = self.items[k]
-                item.setText(PETS.get(k, k) + (f"   • {diff}" if diff > 0 else ""))
+                self.update_badge(k)
                 item.setData(ROLE, k)
                 item.setToolTip(PETS.get(k, k))
                 if k == key:
@@ -316,6 +368,7 @@ class Chat(QWidget):
         bar = self.history.verticalScrollBar()
         pos = bar.value()
         bottom = switched or pos >= bar.maximum() - 5
+        self.pet_ranges.clear()
         self.history.clear()
         cursor = self.history.textCursor()
 
@@ -339,10 +392,14 @@ class Chat(QWidget):
             )
             if monitor or key == BUS or (pet and e.target not in ("all", key[4:])):
                 write("  →  " + ("@" if e.action == "dm" else "") + e.target, "#c6a9fa")
+            start = cursor.position() + 1
             write("\n" + e.text + "\n\n", "#e5e9f2")
+            if pet:
+                self.pet_ranges.append((e, start, cursor.position() - 2))
         if not events:
             write("Zatím žádné zprávy.", "#9eabc3")
         bar.setValue(bar.maximum() if bottom else pos)
+        self.schedule_read()
 
     def select(self, item, previous):
         if item and item.data(ROLE):

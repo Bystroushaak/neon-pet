@@ -259,3 +259,64 @@ def test_send_does_not_scroll_another_room(window, controls):
     bar.setValue(50)
     finish()
     assert bar.value() == 50
+
+
+def test_pet_badges_follow_visible_messages_in_active_window(window):
+    w, _, _ = window
+    w.open_chat("pet:all")
+    other = QMessageBox()
+    other.show()
+    other.activateWindow()
+    QTest.qWait(40)
+    assert not w.isActiveWindow()
+
+    append_bus_message("astra", "starší 🏓", now_ms=1000)
+    append_bus_message("user", "řádek\n" * 100, kind="post", now_ms=1001)
+    append_bus_message("astra", "novější", now_ms=1002)
+    w.refresh()
+    QTest.qWait(40)
+
+    def check(count):
+        suffix = f"   • {count}" if count else ""
+        assert w.items["pet:astra"].text() == "@astra" + suffix
+        assert w.items["pet:all"].text() == "#pet-bus" + suffix
+
+    check(2)
+    other.close()
+    w.activateWindow()
+    QTest.qWait(40)
+    assert w.isActiveWindow()
+    check(1)
+    assert {m.text for m in w.pet_unread} == {"starší 🏓"}
+    bar = w.history.verticalScrollBar()
+    bar.setValue(0)
+    QTest.qWait(40)
+    check(0)
+    append_bus_message("astra", "mimo obrazovku", now_ms=1003)
+    w.refresh()
+    QTest.qWait(40)
+    check(1)
+    w.open_chat("pet:astra")
+    QTest.qWait(40)
+    check(0)
+
+
+def test_pet_badges_independent_of_timestamp_and_dm(window):
+    w, _, _ = window
+    w.activateWindow()
+    w.store.append("claude", "dm", w.actor, "initial")
+    w.refresh()
+    w.store.append("claude", "dm", w.actor, "new DM")
+    append_bus_message("claude", "první", now_ms=1234)
+    append_bus_message("neon", "druhá", now_ms=1234)
+    w.refresh()
+    w.open_chat("pet:claude")
+    QTest.qWait(40)
+    assert w.items["pet:all"].text().endswith("• 1")
+    assert w.items["pet:neon"].text().endswith("• 1")
+    assert w.items["pet:claude"].text() == "@claude"
+    assert w.items["@claude"].text().endswith("• 1")
+    w.open_chat("pet:all")
+    QTest.qWait(40)
+    assert w.items["pet:neon"].text() == "@neon"
+    assert w.items["@claude"].text().endswith("• 1")
