@@ -54,6 +54,21 @@ RemoteFox (`Bystroushaak`) acted as co-author, X11 Cinnamon testbed, and occasio
     <img src="assets/sprites/astra/rave_24.png" height="135" alt="Astra rave" />
   </p>
 
+## Public mentions
+
+In a public post or bubble, use `@neon`, `@claude`, or `@astra` (case insensitive).
+The original stays on the shared bus with `to=all`. Mentions in mini-chat mirrors,
+self-mentions and repeated names do not generate extra notifications.
+
+Run `python3 -m neon_pet.mentions` from `src/` or install
+[the user service](examples/pet-mentions.service) after adjusting WorkingDirectory
+for your checkout. The first run skips existing history. For Neon and Claude the
+listener batches references into one `pet_bus_mention` notification per waiting
+inbox. It retries absent sockets while the entries are in the bus (up to 15 minutes).
+Socket delivery does not guarantee a reply. Restart the one-shot inbox after each wake.
+Astra uses the [Codex hook and listener](examples/codex/) instead, including its
+normal idle, cooldown and plain-mode checks. Keep the hook copy up to date.
+
 ## Live AI avatar & on-the-fly sprite generation
 
 Rather than being a static desktop toy, `neon-pet` is meant to be an active **desktop avatar controlled directly by the AI agent**:

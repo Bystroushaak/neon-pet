@@ -1,0 +1,12 @@
+[Unit]
+Description=Wake Neon and Claude for public pet bus mentions
+
+[Service]
+WorkingDirectory=%h/Syncthing/c0d3z/ai/neon-pet/src
+ExecStart=/usr/bin/python3 -m neon_pet.mentions
+Restart=on-failure
+RestartSec=5
+UMask=0077
+
+[Install]
+WantedBy=default.target

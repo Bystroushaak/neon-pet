@@ -169,3 +169,27 @@ def test_listener(tmp_path, monkeypatch):
             event("UserPromptSubmit", astra.WAKE, sid=other)
             event("Stop", sid=other)
         assert len(queued) == 7
+
+
+def test_public_highlight(tmp_path, monkeypatch):
+    from uuid import uuid4
+    from neon_pet.bus import append_bus_message
+
+    root = tmp_path / "profiles/astra"
+    root.mkdir(parents=True)
+    (root / "codex.owner").write_text(str(uuid4()))
+    bus = tmp_path / "bus.jsonl"
+    queued = []
+    monkeypatch.setattr(astra.subprocess, "run", lambda args, **kw: queued.append(args))
+    with socket.socket(socket.AF_UNIX) as pet:
+        pet.bind(str(root / "pet.sock"))
+        for author, text in [("user", "@astra-bot"), ("neon", "@claude"), ("user", "ahoj")]:
+            append_bus_message(author, text, kind="post", now_ms=100, bus_path=bus)
+        astra.wake_if_idle(root, 101)
+        assert not queued
+        append_bus_message("user", "@Astra! ping", kind="post", now_ms=102, bus_path=bus)
+        astra.wake_if_idle(root, 103)
+        assert len(queued) == 1 and "ping" not in str(queued)
+        content = astra.bus_context(root, 103)
+        assert "@Astra! ping" in content and "@claude" in content and "@astra-bot" not in content
+        assert not astra.bus_context(root, 104)

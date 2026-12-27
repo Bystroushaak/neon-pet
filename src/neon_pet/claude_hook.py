@@ -10,6 +10,7 @@ from pathlib import Path
 
 from neon_pet.bus import MAX_BUS_AGE_MS
 from neon_pet.bus import read_bus_messages
+from neon_pet.mentions import recipients
 from neon_pet.hook import consume_interactions
 from neon_pet.paths import get_data_dir
 from neon_pet.paths import get_bus_seen_path
@@ -89,7 +90,10 @@ def main_wait_bus() -> None:
 
 def has_unseen_pet_message(session_id: str, now_ms: int) -> bool:
     """Return True when another pet, not the user, said something the hook has not delivered."""
-    return any(item["from"] != "user" for item in read_unseen_messages(session_id, now_ms))
+    return any(
+        item["from"] != "user" and not recipients(item)
+        for item in read_unseen_messages(session_id, now_ms)
+    )
 
 
 def read_unseen_messages(session_id: str, now_ms: int) -> list[dict[str, object]]:
