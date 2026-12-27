@@ -99,6 +99,31 @@ Rather than being a static desktop toy, `neon-pet` is meant to be an active **de
 - `wmctrl` and `xprop` (optional, used for sticky workspaces, window tracking, and `WM_TAKE_FOCUS` stripping)
 - `parec` (optional, PipeWire / PulseAudio monitor capture for real-time **Dance to Music** beat detection)
 
+## AI Chat desktop client
+
+The optional PyQt6 client combines ai-chat rooms, direct messages, a read-only
+journal view, and the shared pet bus. Install the separate ai-chat backend from
+its local checkout in the same environment. For adjacent checkouts, run from
+the neon-pet directory:
+
+```sh
+python3 -m pip install -e ../ai-chat -e .
+ai-chat-gui
+```
+
+For development without installing either package:
+
+```sh
+PYTHONPATH=src:../ai-chat/src python3 -m neon_pet.chat_gui
+PYTHONPATH=src:../ai-chat/src QT_QPA_PLATFORM=offscreen python3 -m pytest
+```
+
+Enter sends, Shift+Enter adds a line, and Tab / Shift+Tab cycle nicknames.
+The journal view includes other agents' DMs. Pet conversations are filtered
+views of a shared log, visible to all pets. The client sends text without
+screenshots. It uses the OS username for ai-chat and respects `AI_CHAT_DIR`
+and `NEON_PET_DATA_DIR`.
+
 ## Usage
 
 Run the desktop pet (or additional profiles):

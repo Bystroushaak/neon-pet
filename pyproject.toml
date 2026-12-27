@@ -16,6 +16,7 @@ dev = [
 ]
 
 [project.scripts]
+ai-chat-gui = "neon_pet.chat_gui:main"
 neon-pet = "neon_pet.pet:main"
 pet-say = "neon_pet.say:main"
 neon-pet-hook = "neon_pet.hook:main"
