@@ -217,3 +217,45 @@ def test_tab_completion(window, app):
     w.open_chat("#general")
     tab("@agy @codex " + "\t")
     assert len(w.store.read_snapshot().events) == 4
+
+
+@pytest.mark.parametrize("target", ["#general", "@alice", "pet:all"])
+def test_scroll_to_bottom_only_after_own_send(window, controls, target):
+    w, _, _ = window
+    finish, _ = controls
+
+    def incoming(text):
+        if target == "pet:all":
+            append_bus_message("neon", text)
+        elif target == "@alice":
+            w.store.append("alice", "dm", w.actor, text)
+        else:
+            w.store.append("alice", "chat", target, text)
+        w.refresh()
+
+    incoming("history\n" * 100)
+    w.open_chat(target)
+    bar = w.history.verticalScrollBar()
+    assert bar.maximum() > 100
+    bar.setValue(50)
+    incoming("incoming")
+    assert bar.value() == 50
+    w.editor.setPlainText("outgoing")
+    w.submit.click()
+    finish()
+    assert "outgoing" in w.history.toPlainText()
+    assert bar.value() == bar.maximum()
+
+
+def test_send_does_not_scroll_another_room(window, controls):
+    w, _, _ = window
+    finish, _ = controls
+    w.store.append("alice", "chat", "#other", "history\n" * 100)
+    w.refresh()
+    w.editor.setPlainText("outgoing")
+    w.send()
+    w.open_chat("#other")
+    bar = w.history.verticalScrollBar()
+    bar.setValue(50)
+    finish()
+    assert bar.value() == 50

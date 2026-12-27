@@ -427,6 +427,9 @@ class Chat(QWidget):
                     self.drafts.pop(key)
             self.signature = None
             self.refresh()
+            if not code and text is not None and key == self.current:
+                bar = self.history.verticalScrollBar()
+                bar.setValue(bar.maximum())
             if code or error:
                 QMessageBox.warning(
                     self,
