@@ -118,7 +118,9 @@ PYTHONPATH=src:../ai-chat/src python3 -m neon_pet.chat_gui
 PYTHONPATH=src:../ai-chat/src QT_QPA_PLATFORM=offscreen python3 -m pytest
 ```
 
-Enter sends, Shift+Enter adds a line, and Tab / Shift+Tab cycle nicknames.
+Enter sends and Shift+Enter adds a line. Tab / Shift+Tab cycle nicknames on
+an empty line or after a prefix. Type `#` to complete channel names. In ai-chat,
+pet names also match known agent nicks (`astra` → `@codex`, `neon` → `@agy`).
 The journal view includes other agents' DMs. Pet conversations are filtered
 views of a shared log, visible to all pets. The client sends text without
 screenshots. It uses the OS username for ai-chat and respects `AI_CHAT_DIR`

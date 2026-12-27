@@ -46,6 +46,7 @@ except ModuleNotFoundError as exc:
 
 MONITOR = "Provoz · všechny zprávy"
 ROLE = Qt.ItemDataRole.UserRole
+PET_ALIASES = {"astra": "@codex", "neon": "@agy"}
 
 
 class Editor(QPlainTextEdit):
@@ -68,28 +69,41 @@ class Editor(QPlainTextEdit):
             index = (index + step) % len(matches)
         else:
             chat = self.window()
-            pool = PETS.values() if chat.current in PETS else chat.messages
             cursor.movePosition(
                 QTextCursor.MoveOperation.StartOfBlock, QTextCursor.MoveMode.KeepAnchor
             )
             before = cursor.selectedText()
-            match = re.search(r"(?<![\w.@-])(@[\w.-]*|[\w][\w.-]*)$", before)
-            if not match:
+            match = re.search(r"(?<![\w.@#-])([@#][\w.-]*|[\w][\w.-]*)$", before)
+            if not match and cursor.block().text():
                 return False
-            prefix = match[1].lstrip("@").casefold()
+            token = match[1] if match else ""
+            channel = token.startswith("#")
+            marker = "#" if channel else "@"
+            prefix = token.lstrip("@#").casefold()
+            pet = chat.current in PETS
+            pool = PETS.values() if pet else chat.messages
             matches = sorted(
                 (
                     k
                     for k in pool
-                    if k.startswith("@") and k[1:].casefold().startswith(prefix)
+                    if k.startswith(marker) and k[1:].casefold().startswith(prefix)
                 ),
                 key=str.casefold,
             )
+            # Pet names are search aliases. Only insert routable ai-chat nicks.
+            if not pet and not channel and prefix:
+                for alias, nick in PET_ALIASES.items():
+                    if (
+                        alias.startswith(prefix)
+                        and nick in pool
+                        and nick not in matches
+                    ):
+                        matches.append(nick)
             if not matches:
                 return False
             cursor = self.textCursor()
             # Nicknames are ASCII. Qt offsets count UTF-16 units before the nick.
-            start = cursor.position() - len(match[1])
+            start = cursor.position() - len(token)
             index = 0 if step > 0 else -1
             space = " " if cursor.atBlockEnd() else ""
         cursor.setPosition(start, QTextCursor.MoveMode.KeepAnchor)
@@ -360,7 +374,7 @@ class Chat(QWidget):
                 else "Mini-chat bez screenshotu · zprávy i bubliny jsou na společném pet busu"
             )
         if not monitor:
-            self.note.setText(self.note.text() + "   ·   Tab doplní nick")
+            self.note.setText(self.note.text() + "   ·   Tab doplní nick nebo #kanál")
         version = (key, len(events), events[-1] if events else None)
         if version == self.displayed:
             return
